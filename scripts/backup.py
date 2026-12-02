@@ -24,6 +24,22 @@ from urllib.parse import unquote, urlparse
 
 LOCAL_BACKUP_DIR = Path.home() / 'tjai-backups' / 'server'
 RCLONE_DEST = 'dropbox:Archive/tjai-backups/server'  # Archive: in the cloud, on no Mac's disk
+# Dropbox refuses overlapping writes to one account (too_many_write_operations), so every Dropbox writer on this host
+# holds one write gate while it writes: an exclusive flock on ~/.dropbox-writes.lock, waited on here for up to
+# GATE_WAIT seconds (exit 75 when it stays held). Its other holders are the etaverse asset backup and the archive tools.
+GATE_WAIT = 3000
+GATED = ['flock', '-E', '75', '-w', str(GATE_WAIT), str(Path.home() / '.dropbox-writes.lock')]
+RCLONE_PATIENT = ['--retries', '10', '--retries-sleep', '30s', '--low-level-retries', '30']
+
+
+def gated_rclone(*arguments):
+    """One rclone write holding the host's Dropbox write gate; the completed process. A gate held past GATE_WAIT
+    answers 75 with that said in stderr."""
+    result = subprocess.run([*GATED, 'rclone', *arguments, *RCLONE_PATIENT], capture_output=True, text=True,
+                            timeout=GATE_WAIT + 3600)
+    if result.returncode == 75:
+        result.stderr = f'the Dropbox write gate stayed held by another writer for {GATE_WAIT} s\n{result.stderr}'
+    return result
 KEEP_LOCAL_DAYS = 8  # the newest backup and the trailing week the health checks compare it with
 TJAI_WWW = Path('/var/www/tjai')
 APACHE_CONF = Path('/etc/apache2/sites-enabled/etaverse.conf')
@@ -275,10 +291,7 @@ def main():
     # Push to Dropbox via rclone
     rclone_dest = f'{RCLONE_DEST}/{date_str}'
     print(f"Pushing to {rclone_dest} ...")
-    result = subprocess.run(
-        ['rclone', 'copy', str(final_dir), rclone_dest],
-        capture_output=True, text=True, timeout=3600,
-    )
+    result = gated_rclone('copy', str(final_dir), rclone_dest)
     if result.returncode != 0:
         print(f"ERROR: rclone push failed: {result.stderr}", file=sys.stderr)
         sys.exit(1)
@@ -292,10 +305,7 @@ def move_old_days():
     newest backup against the trailing week, which stays on this disk."""
     days = sorted(d for d in LOCAL_BACKUP_DIR.iterdir() if d.is_dir() and len(d.name) == 10)
     for day in days[:-KEEP_LOCAL_DAYS]:
-        result = subprocess.run(
-            ['rclone', 'move', str(day), f'{RCLONE_DEST}/{day.name}', '--delete-empty-src-dirs'],
-            capture_output=True, text=True, timeout=3600,
-        )
+        result = gated_rclone('move', str(day), f'{RCLONE_DEST}/{day.name}', '--delete-empty-src-dirs')
         if result.returncode != 0:
             print(f"ERROR: moving {day.name} to Dropbox failed: {result.stderr}", file=sys.stderr)
             sys.exit(1)

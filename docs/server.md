@@ -164,6 +164,9 @@ Automated daily backup to `~/tjai-backups/server/YYYY-MM-DD/`, pushed to Dropbox
 (`dropbox:Archive/tjai-backups/server`), which no Mac syncs to its disk, like the etaverse file backups below.
 ec2dev keeps the newest eight days, the newest backup and the trailing week the health checks compare it
 with; older days move to the Archive (`rclone move`: uploaded where missing, compared by hash, then removed here).
+Each rclone write holds the host's Dropbox write gate, an exclusive `flock` on `~/.dropbox-writes.lock` that every
+Dropbox writer on ec2dev takes (tjrepo `computers/ec2server/README.md` § Dropbox behaviour that shapes both tools),
+waiting up to 50 minutes for it, and retries patiently: Dropbox refuses overlapping writes to one account.
 
 | Item | Filename | Source |
 |------|----------|--------|
