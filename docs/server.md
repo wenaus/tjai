@@ -184,7 +184,7 @@ Runs overnight as a tjai action (`trigger=overnight`, `interval_hours=24`). Heal
 links) to `dropbox:Archive/etaverse-assets`, the etaverse data area to `dropbox:Archive/etaverse-data`, and the
 StudioMax ingress `/home/admin/receiving` to `dropbox:Archive/ec2dev-receiving`; never deleting there, and
 keeping any copy a changed file replaces under `dropbox:Archive/etaverse-replaced/<date>/`
-(etaverse/docs/inventory.md § Keeping). The health page's Backups section shows its last run from
+(etaverse/docs/inventory-store.md § Keeping). The health page's Backups section shows its last run from
 `~/etaverse-asset-backup/status.json`, and a failed run is red. With the night's `etaverse-db.sql.gz` it restores
 the store.
 
