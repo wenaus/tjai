@@ -22,6 +22,12 @@ crontab /home/admin/github/tjai/scripts/cron/crontab
 | Daily 03:45 | `prune_logs_and_digests.py` | Prune applog rows (info >7d, error >14d) and health-digest files (>7d) |
 | Daily 04:00 | `cleanup_claude_sessions.sh` | Purge Claude Code session files (tool-results, debug, file-history) older than 2 days |
 | Daily 05:30 | `/var/www/etaverse/scripts/backup_assets.py` | Mirror the Etaverse asset store's files to `dropbox:Archive/etaverse-assets` with rclone, new files only (etaverse script, scheduled from this crontab); outcome in `~/etaverse-asset-backup/status.json`, shown on the health page |
+| Every 5 min | `tjrepo/etaverse/scripts/register_designs.py` | Register design folders that are new or changed and mark gone ones absent (primus `docs/DESIGNS.md` § Registration) |
+| :07 and :37 | `primus manage.py catalog_flush` | Write changed Primus catalog records to their repository and push them (primus `docs/ASSET_CATALOG.md`; line added by primus `deploy/catalog_records.sh`) |
+| Daily 08:30 UTC | `tjrepo/primus-grids/dropbox_archive.py receiving run --go` | Move `~/receiving` entries untouched for 7 days to the Dropbox archive (`primus-grids/STORAGE.md` § ec2dev's receiving); 03:30 EST, 04:30 EDT |
+| Every 5 min | `primus manage.py etaverse_sync` | Read Etaverse's catalog (realms, places, etas, vehicles) into Primus (primus `docs/ASSET_CATALOG.md`; line added by primus `deploy/etaverse_sync.sh`) |
+| Hourly :17 | `primus manage.py catalog_scripts` | Keep the versions of the repository's library scripts in the Primus catalog (primus `docs/ASSET_CATALOG.md` § Contents; line added by primus `deploy/catalog_ci.sh`) |
+| Every 10 min | `primus manage.py catalog_ci` | Review each script change against the requirements of what it reaches (primus `docs/ASSET_CATALOG.md` § Requirements; line added by primus `deploy/catalog_ci.sh`) |
 
 ## Adding a new job
 

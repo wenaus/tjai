@@ -84,3 +84,27 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Soft-deleted placed objects past 14 days and not journaled, purged with each row kept in a dump
 # (etaverse world/management/commands/purge_deleted_objects.py), 05:45 ET, after both backups.
 45 9,10 * * * [ "$(TZ=America/New_York date +\%H)" = "05" ] && flock -n /tmp/etaverse_purge_deleted.lock sudo -u www-data env PYTHONPATH=/var/www/etaverse DJANGO_SETTINGS_MODULE=etaverse_project.settings nice -n 19 /var/www/etaverse/.venv/bin/python /var/www/etaverse/manage.py purge_deleted_objects --nightly >> /home/admin/etaverse-asset-backup/purge-deleted.log 2>&1
+
+# Every 5 min — register design folders that are new or changed, and mark gone
+# ones absent (etaverse scripts/register_designs.py; primus docs/DESIGNS.md § Registration)
+*/5 * * * * flock -n /tmp/register_designs.lock /var/www/etaverse/.venv/bin/python /home/admin/github/tjrepo/etaverse/scripts/register_designs.py >> /tmp/cron_register_designs.log 2>&1
+
+# At :07 and :37 — write changed Primus catalog records to their repository and
+# push them (primus docs/ASSET_CATALOG.md; line added by primus deploy/catalog_records.sh)
+7,37 * * * * flock -n /tmp/catalog_flush.lock /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_flush >> /tmp/cron_catalog_flush.log 2>&1
+
+# Daily 08:30 UTC (03:30 EST, 04:30 EDT) — move receiving entries untouched for 7 days
+# to the Dropbox archive (primus-grids/STORAGE.md § ec2dev's receiving)
+30 8 * * * /usr/bin/python3 /home/admin/github/tjrepo/primus-grids/dropbox_archive.py receiving run --go >> /home/admin/receiving-archive.log 2>&1
+
+# Every 5 min — read Etaverse's catalog (realms, places, etas, vehicles) into Primus
+# (primus docs/ASSET_CATALOG.md; line added by primus deploy/etaverse_sync.sh)
+*/5 * * * * flock -n /tmp/etaverse_sync.lock bash -c 'set -a; . /home/admin/.env; set +a; exec /var/www/primus/.venv/bin/python /var/www/primus/manage.py etaverse_sync' >> /tmp/cron_etaverse_sync.log 2>&1
+
+# Hourly at :17 — keep the versions of the repository's library scripts in the Primus
+# catalog (primus docs/ASSET_CATALOG.md § Contents; line added by primus deploy/catalog_ci.sh)
+17 * * * * flock -n /tmp/catalog_scripts.lock /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_scripts >> /tmp/cron_catalog_scripts.log 2>&1
+
+# Every 10 min — review each script change against the requirements of what it reaches
+# (primus docs/ASSET_CATALOG.md § Requirements; line added by primus deploy/catalog_ci.sh)
+*/10 * * * * flock -n /tmp/catalog_ci.lock bash -c 'set -a; . /home/admin/.env; set +a; exec /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_ci' >> /tmp/cron_catalog_ci.log 2>&1
