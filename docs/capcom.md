@@ -411,6 +411,12 @@ Candidate sources and features considered and not adopted:
 - `j`/`k` keyboard navigation through the feed.
 - Filters (source, severity, read state) encoded in the URL, following the
   dashboard's URL-as-state convention, so every view is bookmarkable.
+- A click on a notice's source label narrows the feed to that source; a
+  second click on it shows every notice again. While the feed is narrowed to
+  a source or a severity, an amber chip in the feed header names the filter
+  (`Only etaverse · show all`), and a click on the chip clears both. A
+  narrowed feed with nothing left reads `No notices match the filter.` The
+  feed is never narrowed without that chip showing.
 
 ## Files
 
