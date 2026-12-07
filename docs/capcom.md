@@ -435,6 +435,10 @@ Candidate sources and features considered and not adopted:
   prints what it would emit, `--lookback N` re-seeds from N days back
 - `tjai_app/management/commands/validate_capcom_sources.py` — deploy-time
   enforcement of the state-tile/source/collector contract
+- `tjai_app/management/commands/capcom_delete_notices.py` — lists the notices
+  of one source (`--source`, optional `--title-prefix`) and deletes them with
+  `--apply`. Notices have no version history, so the delete is on the
+  operator's word and is not recoverable
 - Routine successful dispatcher cycles are deliberately absent from AppLog;
   collector failures, missing implementations, and meaningful cleanup remain
   logged.
