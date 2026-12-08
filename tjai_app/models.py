@@ -88,6 +88,15 @@ class Entry(models.Model):
                 name='idx_entries_worker_claimed',
                 condition=models.Q(deleted_at__isnull=True),
             ),
+            # The TeamComms copies (a few thousand), by message: every query of
+            # the dashboard's dialog view excludes the copies a projection
+            # supersedes (dialog_people.dialog_population), and without this
+            # each one read the whole entries table to find them.
+            models.Index(
+                KeyTransform('message_id', 'data'),
+                name='idx_entries_teamcomms_copies',
+                condition=models.Q(data__peer_source='teamcomms'),
+            ),
             # The scored assessments (a few hundred): the Assessment page's
             # list of dates, polled every 15 s, reads them in date order.
             models.Index(
