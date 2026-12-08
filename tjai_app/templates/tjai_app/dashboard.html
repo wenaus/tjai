@@ -2379,8 +2379,13 @@
             focusContentArea();
         });
 
-        // Refresh every 20 seconds
-        setInterval(refresh, 20000);
+        // Refresh every 20 seconds while the page is shown. A hidden tab does
+        // not poll (each poll aggregates over the whole entries table), and
+        // refreshes at once when it is shown again after a missed poll.
+        setInterval(() => { if (!document.hidden) refresh(); }, 20000);
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && Date.now() - lastRefreshTime >= 20000) refresh();
+        });
 
         // Update refresh display every second
         setInterval(updateRefreshDisplay, 1000);

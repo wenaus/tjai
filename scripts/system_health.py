@@ -175,13 +175,16 @@ def collect_postgres():
         """)
         table_sizes = {r[0]: r[1] for r in cur.fetchall()}
 
-        # Split entries table into dialog vs non-dialog
+        # Split entries table into dialog vs non-dialog. The split is a ratio, so
+        # it is measured on a 5% page sample: pg_column_size(e.*) builds each
+        # row whole, out-of-line content included, and over every row that read
+        # the table's full 860 MB at each 30-minute collection.
         dialog_contexts = list(DIALOG_CONTEXTS)
         cur.execute("""
             SELECT
                 COALESCE(SUM(pg_column_size(e.*)) FILTER (WHERE e.context = ANY(%s)), 0),
                 COALESCE(SUM(pg_column_size(e.*)) FILTER (WHERE e.context IS NULL OR e.context <> ALL(%s)), 0)
-            FROM entries e
+            FROM entries e TABLESAMPLE SYSTEM (5)
             WHERE e.deleted_at IS NULL
         """, [dialog_contexts, dialog_contexts])
         dialog_bytes, entries_bytes = cur.fetchone()

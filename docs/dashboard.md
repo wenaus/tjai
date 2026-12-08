@@ -1,6 +1,6 @@
 # Dashboard
 
-The dashboard is the main tjai web page: a live calendar, named-entry index, status summary, and filterable entry list. It is served at `/tjai/dashboard/` (the site root `/tjai/` is the public landing page) and refreshes every 20 seconds. The entire client is one Django template, `tjai_app/templates/tjai_app/dashboard.html`, holding inline CSS and one `<script>` block. There is no build step and no client framework; rendering is hand-written string templating against JSON fetched from a small set of read endpoints. Shared helpers come from `tjai_app/static/tjai/tjai-utils.js`.
+The dashboard is the main tjai web page: a live calendar, named-entry index, status summary, and filterable entry list. It is served at `/tjai/dashboard/` (the site root `/tjai/` is the public landing page) and refreshes every 20 seconds while it is shown. The entire client is one Django template, `tjai_app/templates/tjai_app/dashboard.html`, holding inline CSS and one `<script>` block. There is no build step and no client framework; rendering is hand-written string templating against JSON fetched from a small set of read endpoints. Shared helpers come from `tjai_app/static/tjai/tjai-utils.js`.
 
 This document describes the client side: page modes, the URL-as-state model, the data-fetch cycle, each panel, filtering and search, the mutations the page can perform, and the server endpoints it depends on.
 
@@ -65,7 +65,7 @@ Most state is reconstructed from the URL alone. The named-entries sort order is 
 
 ## Data-fetch cycle
 
-`refresh()` is the heartbeat. It calls `fetchStatus()` always, and `fetchCalendar()` and `fetchNamed()` in normal mode, awaiting all of them in parallel. It runs once at load and on a 20-second interval, and is re-invoked whenever a change needs a full reload. The header shows time since last refresh and the last build time in milliseconds.
+`refresh()` is the heartbeat. It calls `fetchStatus()` always, and `fetchCalendar()` and `fetchNamed()` in normal mode, awaiting all of them in parallel. It runs once at load and on a 20-second interval while the page is shown, and is re-invoked whenever a change needs a full reload. A hidden tab does not poll; shown again after a missed poll, it refreshes at once. The header shows time since last refresh and the last build time in milliseconds.
 
 `fetchJson(url, options)` wraps `fetch`: it rejects when the response is not JSON or not OK, raising the server's `error` field as the message. Every fetch path catches and shows the failure in place rather than leaving a stale panel. A `window.onerror` handler writes uncaught script errors into the status block so they are visible on the page.
 

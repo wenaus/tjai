@@ -100,6 +100,13 @@ class Entry(models.Model):
                     data__poke__isnull=False,
                 ),
             ),
+            # The few deleted entries: the health collector counts them every
+            # 30 min, and without this the count is a scan of the whole table.
+            models.Index(
+                fields=['timestamp_modified'],
+                name='idx_entries_deleted',
+                condition=models.Q(deleted_at__isnull=False),
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -266,6 +273,9 @@ class RssItem(models.Model):
         db_table = 'rss_items'
         indexes = [
             models.Index(fields=['read', 'category', 'source']),
+            # The fetcher's duplicate check looks each fetched item up by
+            # source and title (scripts/fetch_rss.py).
+            models.Index(fields=['source', 'title'], name='idx_rss_source_title'),
         ]
 
 
