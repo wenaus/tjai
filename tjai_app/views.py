@@ -2681,7 +2681,9 @@ def dashboard_status(request):
     # count 0 so their controls remain visible when the filter empties them.
     status_counts = {}
     status_options = []
-    if not show_deleted:
+    # The dialog view shows no status filter (dashboard.html, isDialogMode),
+    # and counting its population is a pass over the whole entries table.
+    if not show_deleted and not dialog_view:
         # Clear the entry-list ordering before aggregation.  Leaving
         # timestamp_modified ordering in place makes PostgreSQL group by the
         # timestamp too, producing tens of thousands of rows instead of one
@@ -2716,8 +2718,10 @@ def dashboard_status(request):
     teamcomms_sync = None
     if dialog_view:
         dialog_qs = dialog_population(Entry.objects.filter(deleted_at__isnull=True))
-        dialog_clients = sorted({v for v in dialog_qs.values_list('data__client', flat=True) if v})
-        dialog_models = sorted({v for v in dialog_qs.values_list('data__model', flat=True) if v})
+        # Both lists from one pass over the population, which is most of entries.
+        pairs = list(dialog_qs.order_by().values_list('data__client', 'data__model').distinct())
+        dialog_clients = sorted({client for client, _model in pairs if client})
+        dialog_models = sorted({model for _client, model in pairs if model})
         teamcomms_sync = dialog_state
         dialog_people = dialog_options(teamcomms_sync)
         teamcomms_sync = {key: value for key, value in teamcomms_sync.items() if key != 'cursor'}
