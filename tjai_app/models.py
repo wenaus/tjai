@@ -88,6 +88,13 @@ class Entry(models.Model):
                 name='idx_entries_worker_claimed',
                 condition=models.Q(deleted_at__isnull=True),
             ),
+            # The scored assessments (a few hundred): the Assessment page's
+            # list of dates, polled every 15 s, reads them in date order.
+            models.Index(
+                KeyTransform('date', 'data'),
+                name='idx_entries_assessments',
+                condition=models.Q(kind='memory', deleted_at__isnull=True, data__has_key='scores'),
+            ),
             # The Poke records: the few memory entries carrying data.poke.
             # The condition is poke._query()'s filter, so every Poke read
             # is an index read; Capcom's feed poll counts them every 20 s.

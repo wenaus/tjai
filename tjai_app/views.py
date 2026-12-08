@@ -3115,7 +3115,7 @@ def api_assessment_dates(request):
         data__has_key='scores',
         kind='memory',
         deleted_at__isnull=True,
-    ).exclude(data__entry_id__contains='-prompt').order_by('-data__date')
+    ).exclude(data__entry_id__contains='-prompt').order_by('-data__date').only('id', 'data')
 
     entries = _assessor_filter(entries)
 

@@ -687,8 +687,8 @@
 
         focusContentArea();
         fetchDates();
-        // Poll agent status every 15s
-        setInterval(async () => {
+        // Poll agent status every 15s while the page is shown; a hidden tab does not poll, and polls at once when shown.
+        async function pollDates() {
             try {
                 const r = await fetch(`/tjai/api/assessment/dates?assessor=${currentAssessor}`);
                 if (r.ok) {
@@ -707,7 +707,9 @@
                     }
                 }
             } catch(e) {}
-        }, 15000);
+        }
+        setInterval(() => { if (!document.hidden) pollDates(); }, 15000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDates(); });
     </script>
 </body>
 </html>
