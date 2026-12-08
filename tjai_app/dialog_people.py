@@ -5,7 +5,7 @@ import json
 from django.db.models import Count, DateTimeField, Func, Q
 from django.db.models.functions import TruncDate
 
-from .dialog_context import DIALOG_TAG, TEAMCOMMS_DIALOG_TAG, TEAMCOMMS_TRANSCRIPT_TAG
+from .dialog_context import TEAMCOMMS_DIALOG_TAG, TEAMCOMMS_TRANSCRIPT_TAG
 from .models import Entry, SysConfig, Tag
 from .tjai_utils import get_app_tz
 
@@ -42,17 +42,11 @@ def projection_entries():
 
 
 def dialog_population(qs):
-    """One browser row per broker message; native transcript records are retained."""
-    ids = Tag.objects.filter(tag_name__in=(DIALOG_TAG, TEAMCOMMS_DIALOG_TAG, TEAMCOMMS_TRANSCRIPT_TAG)).values('entry_id')
-    # Even an archived/trashed projection supersedes its transcript copies.
-    projected = Entry.objects.filter(id__in=Tag.objects.filter(
-        tag_name=TEAMCOMMS_DIALOG_TAG).values('entry_id')).values('data__message_id')
-    native_copies = Entry.objects.filter(
-        data__peer_source='teamcomms', data__message_id__in=projected,
-    ).filter(Q(data__dialog_projection__isnull=True) | ~Q(data__dialog_projection='teamcomms'))
-    return qs.filter(id__in=ids).filter(
-        Q(data__role__isnull=True) | ~Q(data__role='peer_echo')
-    ).exclude(id__in=native_copies.values('id'))
+    """One browser row per broker message: the entries marked in_dialog. The database marks an
+    entry that carries a dialog tag, is no peer echo, and is no transcript copy of a message a
+    broker projection shows, even an archived or trashed one (migration 0034). Native transcript
+    records are retained."""
+    return qs.filter(in_dialog=True)
 
 
 def apply_people_filters(qs, params, state=None):
@@ -63,7 +57,9 @@ def apply_people_filters(qs, params, state=None):
     if people:
         state = sync_state() if state is None else state
         owner = state.get('local_person_id', LOCAL_PERSON)
-        match = Q(data__dialog_people__has_any_keys=people)
+        # The key test is implied by the next; it lets the index of the dialog
+        # entries carrying people (idx_entries_dialog_people) serve the filter.
+        match = Q(data__has_key='dialog_people', data__dialog_people__has_any_keys=people)
         if owner in people or LOCAL_PERSON in people:
             # The personal recorder's ordinary human/AI dialog belongs to its
             # operator. External envelopes have no such implicit attribution.

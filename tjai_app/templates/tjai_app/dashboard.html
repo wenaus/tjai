@@ -527,8 +527,8 @@
             }
         }
 
-        // The dialog view's client and model lists, read with the first status: they come from the whole dialog
-        // history, so later refreshes ask without them (dialog_lists=0).
+        // The dialog view's client, model and people lists, read with the first status: they come from the whole
+        // dialog history, so later refreshes ask without them (dialog_lists=0).
         let dialogLists = null;
 
         async function fetchStatus() {
@@ -1810,7 +1810,9 @@
                     activePeople.add(sync.local_person_id);
                     syncStateToUrl();
                 }
-                const peopleLinks = (data.dialog_people || []).map(p => {
+                if (data.dialog_clients) dialogLists = {clients: data.dialog_clients, models: data.dialog_models || [],
+                                                        people: data.dialog_people || []};
+                const peopleLinks = ((dialogLists || {}).people || []).map(p => {
                     const selected = activePeople.has(p.id);
                     return `<a href="#" class="person-link" data-person="${dashAttr(p.id)}" aria-pressed="${selected}" style="color:${selected ? '#1a1a1a;background:#90caf9;padding:1px 4px;border-radius:3px' : '#90caf9'};text-decoration:none">${escapeHtml(p.name)}</a>`;
                 }).join(' &nbsp; ');
@@ -1827,7 +1829,6 @@
                     html += '<div class="status-line" style="color:#d8a070">Shared dialog is catching up.</div>';
                 }
                 html += `<details id="dialog-filter-options" class="dialog-options" ${dialogFiltersOpen ? 'open' : ''}><summary>More filters</summary>`;
-                if (data.dialog_clients) dialogLists = {clients: data.dialog_clients, models: data.dialog_models || []};
                 const clientLinks = ((dialogLists || {}).clients || []).map(c => {
                     const activeClass = activeClient === c ? ' active' : '';
                     return `<a href="#" class="client-link${activeClass}" data-client="${dashAttr(c)}" style="color:#80cbc4;text-decoration:none">${escapeHtml(c)}</a>`;

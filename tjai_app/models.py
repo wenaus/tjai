@@ -22,6 +22,10 @@ class Context(models.Model):
         db_table = 'contexts'
 
 
+# The dialog view's entries that are not deleted: the condition of its indexes.
+DIALOG_SHOWN = models.Q(in_dialog=True, deleted_at__isnull=True)
+
+
 class Entry(models.Model):
     """Main entries table - memories, todos, bookmarks, journal, profile, ai guidelines."""
     id = models.CharField(max_length=36, primary_key=True)  # UUID
@@ -45,6 +49,9 @@ class Entry(models.Model):
     data = models.JSONField(null=True, blank=True)  # Extensible metadata
     mmdd = models.IntegerField(null=True, blank=True, db_index=True)  # Annual event month-day (e.g. 315 = March 15)
     search_vector = SearchVectorField(null=True)  # Full-text search index
+    # Whether the dialog view shows the entry: set by the database from its tags and data
+    # (migration 0034, docs/server.md § Dialog mark), whatever a writer sends.
+    in_dialog = models.BooleanField(default=False, editable=False)
 
     class Meta:
         db_table = 'entries'
@@ -124,6 +131,30 @@ class Entry(models.Model):
                 fields=['timestamp_modified'],
                 name='idx_entries_deleted',
                 condition=models.Q(deleted_at__isnull=False),
+            ),
+            # The dialog view's entries (migration 0034), newest first, with
+            # what its counts read, so the per-day and status counts read the
+            # index alone; and by each of its filters (people: the few entries
+            # carrying a people map), so a filtered page walks only those.
+            models.Index(
+                fields=['timestamp_modified'], include=['id', 'status'],
+                name='idx_entries_dialog_mod', condition=DIALOG_SHOWN,
+            ),
+            models.Index(
+                KeyTransform('client', 'data'), models.F('timestamp_modified'),
+                name='idx_entries_dialog_client', condition=DIALOG_SHOWN,
+            ),
+            models.Index(
+                KeyTransform('model', 'data'), models.F('timestamp_modified'),
+                name='idx_entries_dialog_model', condition=DIALOG_SHOWN,
+            ),
+            models.Index(
+                KeyTransform('hostname', 'data'), models.F('timestamp_modified'),
+                name='idx_entries_dialog_machine', condition=DIALOG_SHOWN,
+            ),
+            models.Index(
+                fields=['timestamp_modified'], name='idx_entries_dialog_people',
+                condition=DIALOG_SHOWN & models.Q(data__has_key='dialog_people'),
             ),
         ]
         constraints = [

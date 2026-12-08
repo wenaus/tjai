@@ -124,7 +124,7 @@ When the user toggles the sort, `setNamedSort()` writes the choice to sysconfig 
 - **Machines** — hostnames with the oldest sync age.
 - **Work sessions** — today's clock sessions with work and break totals.
 
-Dialog mode replaces most of this with a client/model filter row and a per-day dialog-count row, and shows the daily and weekly bar charts (`updateDialogChart`). The client and model lists come from the whole dialog history, so the page reads them with its first status and keeps them in `dialogLists`; later polls send `dialog_lists=0` and the server skips them. A client or model first seen after the page loaded appears at the next page load. Chart bars have hover tooltips and link to that day's assessment page.
+Dialog mode replaces most of this with a client/model filter row and a per-day dialog-count row, and shows the daily and weekly bar charts (`updateDialogChart`). The client, model and people lists come from the whole dialog history, so the page reads them with its first status and keeps them in `dialogLists`; later polls send `dialog_lists=0` and the server skips them. A client, model or person first seen after the page loaded appears at the next page load. The view's entries are those marked `in_dialog` ([Server](server.md), Dialog mark). Chart bars have hover tooltips and link to that day's assessment page.
 
 ### Dialog people and TeamComms
 
@@ -172,7 +172,7 @@ IDs derived from installation and message UUID. Source content and timestamps
 are retained, role remains `peer`, and no import grants operator authority.
 Canonical messages appear once regardless of delivery fan-out. Native transcript
 copies remain stored and are suppressed only in the browser population when a
-broker projection exists. Personal capture and its existing MCP/assessment inputs
+broker projection exists (the entry's `in_dialog` mark, kept by the database). Personal capture and its existing MCP/assessment inputs
 are unchanged. Shared selection and attribution are in `dialog_people.py`;
 projection and reply membership are in `teamcomms_dialog.py`.
 
