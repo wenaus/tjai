@@ -43,8 +43,14 @@ activity. The browser and MCP use the same functions in `tjai_app/poke.py`.
 
 Records are ordinary versioned memory entries with `data.poke` metadata.
 Creation is serialized by the readable identifier; updates hold the entry's
-row lock and use the existing versioned entry writer. No schema migration is
-needed. Authenticated reads do not mark items resolved or rewrite state.
+row lock and use the existing versioned entry writer. Authenticated reads do
+not mark items resolved or rewrite state.
+
+The records have no table of their own. A partial index, `idx_entries_poke`,
+holds them alone. Its condition is the filter every Poke read applies
+(`poke._query()`), so the attention count on Capcom's 20-second feed poll, the
+list and the lookup are index reads, not scans of `entries`. A change to that
+filter is made in the index's condition too.
 
 ## Session practice
 

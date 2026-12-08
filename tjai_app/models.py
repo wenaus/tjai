@@ -88,6 +88,18 @@ class Entry(models.Model):
                 name='idx_entries_worker_claimed',
                 condition=models.Q(deleted_at__isnull=True),
             ),
+            # The Poke records: the few memory entries carrying data.poke.
+            # The condition is poke._query()'s filter, so every Poke read
+            # is an index read; Capcom's feed poll counts them every 20 s.
+            models.Index(
+                fields=['timestamp_created'],
+                name='idx_entries_poke',
+                condition=models.Q(
+                    kind='memory',
+                    deleted_at__isnull=True,
+                    data__poke__isnull=False,
+                ),
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
