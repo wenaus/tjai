@@ -678,10 +678,6 @@ def sync_push(request):
             )
             counts["sub_notes"] += 1
 
-        if counts["tags"] > 0:
-            from .tag_stats import rebuild_tag_stats
-            rebuild_tag_stats()
-
     return JsonResponse({
         "status": "ok",
         "received": counts,

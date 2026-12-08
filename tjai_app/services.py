@@ -590,9 +590,6 @@ def create_entry(content, kind="memory", context=None, name=None, tags=None,
     if kind == 'bookmark':
         tag_bookmark(entry)
 
-    from .tag_stats import rebuild_tag_stats
-    rebuild_tag_stats()
-
     return _format_entry(entry)
 
 
@@ -664,9 +661,6 @@ def copy_calendar_entry(entry_id, event_date, event_time=None):
         if tag_name != 'fromai':
             Tag.objects.create(tag_name=tag_name, entry=entry)
     Tag.objects.create(tag_name='fromai', entry=entry)
-
-    from .tag_stats import rebuild_tag_stats
-    rebuild_tag_stats()
 
     return _format_entry(entry)
 
@@ -1707,13 +1701,11 @@ def _apply_entry_edit(entry, content=None, context=None, clear_context=False,
     elif clear_context:
         entry.context = None
 
-    tags_changed = False
     if tags is not None:
         entry.tags.all().delete()
         for tag_name in tags:
             if tag_name and tag_name.strip():
                 Tag.objects.create(tag_name=tag_name.strip().lstrip(':'), entry=entry)
-        tags_changed = True
 
     if event_date or clear_event_date:
         if entry.data is None:
@@ -1785,10 +1777,6 @@ def _apply_entry_edit(entry, content=None, context=None, clear_context=False,
         update_fields.append('timestamp_modified')
     with entry_change_source(source):
         entry.save(update_fields=update_fields)
-
-    if tags_changed:
-        from .tag_stats import rebuild_tag_stats
-        rebuild_tag_stats()
 
     result = _format_entry(entry)
     if content is not None:
