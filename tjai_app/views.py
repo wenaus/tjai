@@ -2713,11 +2713,16 @@ def dashboard_status(request):
     dialog_people = []
     teamcomms_sync = None
     if dialog_view:
-        dialog_qs = dialog_population(Entry.objects.filter(deleted_at__isnull=True))
-        # Both lists from one pass over the population, which is most of entries.
-        pairs = list(dialog_qs.order_by().values_list('data__client', 'data__model').distinct())
-        dialog_clients = sorted({client for client, _model in pairs if client})
-        dialog_models = sorted({model for _client, model in pairs if model})
+        # The client and model lists cover the whole dialog history, most of
+        # entries, in one pass. The page reads them once and asks for the
+        # status without them after (dialog_lists=0).
+        if request.GET.get('dialog_lists') == '0':
+            dialog_clients = dialog_models = None
+        else:
+            dialog_qs = dialog_population(Entry.objects.filter(deleted_at__isnull=True))
+            pairs = list(dialog_qs.order_by().values_list('data__client', 'data__model').distinct())
+            dialog_clients = sorted({client for client, _model in pairs if client})
+            dialog_models = sorted({model for _client, model in pairs if model})
         teamcomms_sync = dialog_state
         dialog_people = dialog_options(teamcomms_sync)
         teamcomms_sync = {key: value for key, value in teamcomms_sync.items() if key != 'cursor'}
@@ -2746,7 +2751,9 @@ def dashboard_status(request):
         'dialog_models': dialog_models,
         'dialog_people': dialog_people,
         'teamcomms_sync': teamcomms_sync,
-        'dialog_coverage': dialog_coverage(base_qs) if dialog_view else None,
+        # Shown only for a selection of people (dashboard.html), and a pass
+        # over the whole selected population.
+        'dialog_coverage': dialog_coverage(base_qs) if dialog_view and request.GET.get('people') else None,
     })
 
 

@@ -124,7 +124,7 @@ When the user toggles the sort, `setNamedSort()` writes the choice to sysconfig 
 - **Machines** — hostnames with the oldest sync age.
 - **Work sessions** — today's clock sessions with work and break totals.
 
-Dialog mode replaces most of this with a client/model filter row and a per-day dialog-count row, and shows the daily and weekly bar charts (`updateDialogChart`). Chart bars have hover tooltips and link to that day's assessment page.
+Dialog mode replaces most of this with a client/model filter row and a per-day dialog-count row, and shows the daily and weekly bar charts (`updateDialogChart`). The client and model lists come from the whole dialog history, so the page reads them with its first status and keeps them in `dialogLists`; later polls send `dialog_lists=0` and the server skips them. A client or model first seen after the page loaded appears at the next page load. Chart bars have hover tooltips and link to that day's assessment page.
 
 ### Dialog people and TeamComms
 
@@ -262,7 +262,7 @@ Date and time formatting for entries and calendar events is done server-side (`t
 
 Read endpoints feeding the dashboard, with their top-level response keys:
 
-- **`api/dashboard/status`** (`dashboard_status`, GET, login required) — `timestamp`, `context`, `context_description`, `clock`, `work_sessions`, `recent_entries`, `has_more`, `total_count`, `timezone`, `contexts`, `all_tags`, `tag_counts`, `kind_counts`, `status_counts`, `status_options`, `open_todos`, `machines`, `oldest_sync`, `daily_counts`, `dialog_clients`, `dialog_models`. With `offset > 0`: only `recent_entries`, `has_more`, `total_count`.
+- **`api/dashboard/status`** (`dashboard_status`, GET, login required) — `timestamp`, `context`, `context_description`, `clock`, `work_sessions`, `recent_entries`, `has_more`, `total_count`, `timezone`, `contexts`, `all_tags`, `tag_counts`, `kind_counts`, `status_counts`, `status_options`, `open_todos`, `machines`, `oldest_sync`, `daily_counts`, `dialog_clients`, `dialog_models` (null with `dialog_lists=0`), `dialog_coverage` (in Dialog with `people` only). With `offset > 0`: only `recent_entries`, `has_more`, `total_count`.
 - **`api/dashboard/calendar`** (`dashboard_calendar`, GET, login required) — `entries`, `server_time`, `start_ts`, `end_ts`, `default_start_ts`, `default_end_ts`, `has_older`, `has_newer`, `timezone`, `today_ts`, `today_date`, `today_date_display`. Query parameters: no parameters returns the default window; `before=<timestamp>` returns the previous 30 days; `after=<timestamp>` returns the next 30 days; `start=<timestamp>&end=<timestamp>` refreshes a bounded window.
 - **`api/dashboard/named`** (`dashboard_named`, GET, login required) — `entries`, each with `id`, `name`, `content`, `context`, `timestamp`, `modified_display`, `line_count`. Sent with `Cache-Control: no-store`.
 - **`api/dashboard/search`** (`dashboard_search`, GET, login required) — `entries`, `has_more`, `offset`, `total_count`.

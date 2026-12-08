@@ -527,9 +527,14 @@
             }
         }
 
+        // The dialog view's client and model lists, read with the first status: they come from the whole dialog
+        // history, so later refreshes ask without them (dialog_lists=0).
+        let dialogLists = null;
+
         async function fetchStatus() {
             try {
                 const params = buildFilterParams();
+                if (dialogLists) params.push('dialog_lists=0');
                 const qs = params.length ? `?${params.join('&')}` : '';
                 const data = await fetchJson(`/tjai/api/dashboard/status${qs}`);
                 renderStatus(data);
@@ -1822,11 +1827,12 @@
                     html += '<div class="status-line" style="color:#d8a070">Shared dialog is catching up.</div>';
                 }
                 html += `<details id="dialog-filter-options" class="dialog-options" ${dialogFiltersOpen ? 'open' : ''}><summary>More filters</summary>`;
-                const clientLinks = (data.dialog_clients || []).map(c => {
+                if (data.dialog_clients) dialogLists = {clients: data.dialog_clients, models: data.dialog_models || []};
+                const clientLinks = ((dialogLists || {}).clients || []).map(c => {
                     const activeClass = activeClient === c ? ' active' : '';
                     return `<a href="#" class="client-link${activeClass}" data-client="${dashAttr(c)}" style="color:#80cbc4;text-decoration:none">${escapeHtml(c)}</a>`;
                 }).join(', ');
-                const modelLinks = (data.dialog_models || []).map(m => {
+                const modelLinks = ((dialogLists || {}).models || []).map(m => {
                     const activeClass = activeModel === m ? ' active' : '';
                     return `<a href="#" class="model-link${activeClass}" data-model="${dashAttr(m)}" style="color:#d8a070;text-decoration:none">${escapeHtml(m)}</a>`;
                 }).join(', ');
