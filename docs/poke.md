@@ -1,7 +1,8 @@
 # Poke
 
 Poke holds short requests for attention and retained proposals across LLM
-sessions. Capcom exposes it beside Pouch and Inflight. Each item has a stable
+sessions: it registers what is out of the operator's sight, so that the
+operator sees it. Capcom exposes it beside Pouch and Inflight. Each item has a stable
 URL, including after completion: `/tjai/poke/<entry_id>/` opens that item in
 Capcom. References to a poke use its complete clickable item URL.
 
@@ -53,6 +54,11 @@ list and the lookup are index reads, not scans of `entries`. A change to that
 filter is made in the index's condition too.
 
 ## Session practice
+
+A matter in active dialog with the operator is never added to Poke; it stays
+in that dialog (Torre Wenaus, 2026-12-08: "do not add to poke things we are in
+active dialog on. ever. poke is for you to register things out of my sight so
+i will see them.").
 
 Read relevant open pokes before creating one. Maintain the current explanation
 instead of accumulating progress reports. An item needing the operator's
