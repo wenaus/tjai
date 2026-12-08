@@ -684,21 +684,41 @@ def get_todos(context=None, status=None, include_done=False,
 
     qs = qs.order_by('-timestamp_modified')
     if summary_only:
-        from .inflight import summary
-        rows = [
-            {
-                'id': entry.id,
-                'entry_id': (entry.data or {}).get('entry_id'),
-                'context': entry.context.name if entry.context else None,
-                'status': entry.status,
-                **summary(entry.content),
-            }
-            for entry in qs
-        ]
-        # An activity with priority items comes first (docs/inflight.md § Priority); otherwise most recent first.
-        rows.sort(key=lambda row: 0 if row.get('priority_items') else 1)
-        return rows
+        return _todo_index(qs, status)
     return [_format_entry(entry, max_content_length=max_content_length) for entry in qs]
+
+
+def _todo_index(qs, status):
+    """The compact activity index: one text line per todo, read at every session start.
+
+    Every session loads it, so it carries only what selects an activity: the
+    readable entry_id (the UUID only where none exists), context, open and
+    priority counts, title, and status when the read is not filtered by one.
+    """
+    from .inflight import summary
+    rows = []
+    for entry in qs:
+        s = summary(entry.content)
+        rows.append((s, entry))
+    # An activity with priority items comes first (docs/inflight.md § Priority); otherwise most recent first.
+    rows.sort(key=lambda row: 0 if row[0]['priority_items'] else 1)
+    lines = []
+    for s, entry in rows:
+        ref = (entry.data or {}).get('entry_id') or str(entry.id)
+        facts = [entry.context.name if entry.context else 'general']
+        if not status:
+            facts.append(entry.status or 'no status')
+        facts.append(f"{s['open']} open")
+        if s['priority_items']:
+            facts.append(f"{s['priority_items']} !!!")
+        title = (s['title'] or '(untitled)').lstrip('#').strip()
+        lines.append(f"- {ref} ({'; '.join(facts)}): {title}")
+    if not lines:
+        return 'No todos match.'
+    kind = f'{status} todos' if status else 'todos'
+    head = (f"{len(lines)} {kind}, those with !!! items first, then most recently changed. "
+            f"Each line: entry_id (context; {'' if status else 'status; '}open items; !!! items): title")
+    return '\n'.join([head, *lines])
 
 
 # --- todo bangs -------------------------------------------------------------

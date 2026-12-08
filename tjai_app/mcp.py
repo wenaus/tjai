@@ -580,16 +580,17 @@ async def get_todos(
                 Overrides include_done.
         include_done: If True, include all todos regardless of status.
                       Default: False (excludes status='done' only).
-        summary_only: Return the complete index of ids, titles, contexts,
-                      statuses, open counts and priority_items (open items
-                      marked !!!), without entry bodies; activities with
-                      priority items come first. Use at session start; read
-                      the assigned activity in full, its !!! items first.
+        summary_only: Return the complete index as text, one line per todo:
+                      entry_id (context; open count; !!! count): title,
+                      with status added when no status filter is given.
+                      Activities with priority (!!!) items come first.
+                      Use at session start; read the assigned activity in
+                      full, its !!! items first.
 
     Returns:
-        List of todos, most recently modified first (with summary_only,
-        activities with priority items first). Each contains: id, content,
+        List of todos, most recently modified first. Each contains: id, content,
         context, kind, created, modified, and optional priority, status, tags.
+        With summary_only, the index text described above.
         Returns {"error": "..."} if status parameter is invalid.
     """
     result = await sync_to_async(services.get_todos)(
@@ -597,7 +598,7 @@ async def get_todos(
         max_content_length=max_content_length,
         summary_only=summary_only,
     )
-    return _json_text(result)
+    return result if isinstance(result, str) else _json_text(result)
 
 
 @mcp.tool()
@@ -1155,7 +1156,8 @@ async def replace_entry_content(entry_id: str, content: str) -> dict:
 
 
 @mcp.tool()
-async def get_pokes(entry_id: str = None, include_closed: bool = False) -> dict:
+async def get_pokes(entry_id: str = None, include_closed: bool = False,
+                    summary_only: bool = False) -> dict:
     """Read shared short decisions/reviews and Keep proposals, or one poke.
 
     Read relevant items before adding one; update the same issue rather than
@@ -1163,9 +1165,12 @@ async def get_pokes(entry_id: str = None, include_closed: bool = False) -> dict:
     whenever drawing the operator's attention to a poke, never the list URL.
     Keep is oldest first; review related Keep items when adding to it and move
     completed, superseded or actionable proposals out. No read resolves an item.
+
+    summary_only: one line per item (group, title, owner, item URL), for the
+    session-start read; read an item in full with entry_id before acting on it.
     """
     from . import poke
-    return await sync_to_async(poke.get_pokes)(entry_id, include_closed)
+    return await sync_to_async(poke.get_pokes)(entry_id, include_closed, summary_only)
 
 
 @mcp.tool()

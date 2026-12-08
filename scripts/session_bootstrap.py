@@ -25,10 +25,11 @@ HOST_CONTEXTS = {
 
 
 def call(tool, arguments):
+    text = mcp_call.call(tool, arguments, timeout=15)
     try:
-        result = json.loads(mcp_call.call(tool, arguments, timeout=15))
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"{tool}: invalid JSON response") from exc
+        result = json.loads(text)
+    except json.JSONDecodeError:
+        return text  # a text result, such as the activity index; each reader checks its type
     if isinstance(result, dict) and "error" in result:
         raise RuntimeError(f"{tool}: {result['error']}")
     return result
@@ -73,16 +74,10 @@ def activity_index(context, read=call):
     arguments = {"status": "inflight", "summary_only": True}
     if context:
         arguments["context"] = context
-    entries = read("get_todos", arguments)
-    if not isinstance(entries, list):
-        raise RuntimeError("get_todos: expected an activity list")
-    rows = []
-    for entry in entries:
-        slug = entry.get("entry_id") or entry["id"]
-        rows.append(f"- {slug}: {entry['title']} "
-                    f"({entry.get('context') or 'general'}; {entry['status']}; "
-                    f"{entry['open']} open)")
-    return "\n".join(rows) or "No inflight activities in this context."
+    index = read("get_todos", arguments)
+    if not isinstance(index, str):
+        raise RuntimeError("get_todos: expected the activity index text")
+    return index
 
 
 def health_assessment(read=call):

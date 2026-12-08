@@ -49,8 +49,9 @@ rejects(lambda: boot.guidance(("swf", "tjai"), "swf-testbed", lambda _, argument
 def activities(tool, arguments):
     assert tool == "get_todos" and arguments["context"] == "swf"
     assert arguments["summary_only"] is True and arguments["status"] == "inflight"
-    return [{"id": "uuid", "entry_id": "swf-example", "title": "Activity title",
-             "context": "swf", "status": "inflight", "open": 1}]
+    return ("1 inflight todos, those with !!! items first, then most recently changed. "
+            "Each line: entry_id (context; open items; !!! items): title\n"
+            "- swf-example (swf; 1 open): Activity title")
 
 
 index = boot.activity_index("swf", activities)

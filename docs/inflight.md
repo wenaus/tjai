@@ -67,7 +67,7 @@ and it stands at the top of Live, the latest raised first; lowered, it goes back
 to just below the items still raised (`inflight.py` `toggle_priority`). The
 live view's `!!!` button toggles it, as the `inflight_item` action `priority`
 does. An activity with priority items comes first in the index, the Capcom
-shelf and `get_todos(summary_only=True)`, which counts them as `priority_items`,
+shelf and `get_todos(summary_only=True)`, whose line counts them (`N !!!`),
 so a session sees at once which activities carry them and, reading one, finds
 them first.
 
@@ -125,8 +125,12 @@ frame (index to activity and back) is mirrored into the address bar.
 `get_todos(status='inflight')` returns the activities in progress with
 the usual content preview; `max_content_length=0` requests full content.
 At a fresh session start, `get_todos(status='inflight', summary_only=True)` returns
-the complete activity index with identifiers, titles, contexts, statuses,
-open counts and `priority_items`, activities with priority items first. A session
+the complete activity index as text, one line per activity:
+`- entry_id (context; N open; N !!!): title`, activities with priority items
+first; status is added to each line when the read is not filtered by status.
+The UUID appears only for a todo without an entry_id. Every session loads
+the index, so it carries nothing beyond what selects an activity
+(`services._todo_index`). A session
 after /clear skips the index and reads only the activity its task continues. A session starting on an activity reads it in full,
 then reads its Refs and
 works from its Live list; it marks items done (taking them out) and adds

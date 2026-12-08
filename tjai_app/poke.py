@@ -68,8 +68,24 @@ def _payload(entry, now=None):
     }
 
 
-def get_pokes(entry_id=None, include_closed=False):
+SUMMARY_ORDER = ('attention', 'deferred', 'keep', 'closed')
+
+
+def _summary(listing):
+    """The compact list read at session start: group, title, owner and item URL per line."""
+    rows = sorted(listing['items'], key=lambda row: SUMMARY_ORDER.index(row['group']))
+    counts = {group: sum(row['group'] == group for row in rows) for group in SUMMARY_ORDER}
+    groups = ', '.join(f'{n} {group}' for group, n in counts.items() if n)
+    head = (f"{len(rows)} pokes ({groups or 'none'}), attention first, then oldest first. "
+            "Each line: [group] title | owner | item URL. get_pokes(entry_id=...) reads one in full.")
+    lines = [f"- [{row['group']}] {row['title']} | {row['owner']} | {row['url']}" for row in rows]
+    return {'summary': '\n'.join([head, *lines])}
+
+
+def get_pokes(entry_id=None, include_closed=False, summary_only=False):
     """Read current items; age and due grouping are calculated without writes."""
+    if summary_only and not entry_id:
+        return _summary(get_pokes(include_closed=include_closed))
     if entry_id:
         entry = _lookup(entry_id)
         return _payload(entry) if entry else _error('Poke not found', 'NOT_FOUND')

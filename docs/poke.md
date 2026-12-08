@@ -34,7 +34,10 @@ is installed.
 
 ## Shared access
 
-`get_pokes` reads the list or one item. `save_poke` creates or updates one item;
+`get_pokes` reads the list or one item. `get_pokes(summary_only=True)` is the
+session-start read: one line per item with its group, title, owner and item
+URL, attention first. An item is read in full before a session acts on it or
+explains it. `save_poke` creates or updates one item;
 updates require its current `modified_ts`. `poke_action` promotes, retains,
 defers, approves, picks up, completes, dismisses or reopens an item. Actions
 also require the current revision, so concurrent sessions cannot overwrite
