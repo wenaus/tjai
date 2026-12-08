@@ -97,12 +97,14 @@ class Entry(models.Model):
                 name='idx_entries_teamcomms_copies',
                 condition=models.Q(data__peer_source='teamcomms'),
             ),
-            # The scored assessments (a few hundred): the Assessment page's
-            # list of dates, polled every 15 s, reads them in date order.
+            # The assessments (a few hundred), in date order: the Assessment
+            # page's list of dates (polled every 15 s), its dashboard and the
+            # endpoint list each find them by their entry_id prefix.
             models.Index(
                 KeyTransform('date', 'data'),
-                name='idx_entries_assessments',
-                condition=models.Q(kind='memory', deleted_at__isnull=True, data__has_key='scores'),
+                name='idx_entries_assessment_ids',
+                condition=models.Q(kind='memory', deleted_at__isnull=True,
+                                   data__entry_id__startswith='assessment-'),
             ),
             # The Poke records: the few memory entries carrying data.poke.
             # The condition is poke._query()'s filter, so every Poke read
