@@ -143,14 +143,21 @@ def sync(args):
                 and state['viewer_participant_id'] != viewer['participant_id']):
             raise ValueError('TeamComms dialog credential changed participant identity')
         with transaction.atomic():
+            page_added = 0
             for message in page['messages']:
                 relation = message['viewer_relation']
                 if not (relation['sent'] or relation['received']):
                     raise ValueError('TeamComms history contains an unrelated message')
-                added += project_message(source, message, message['author_identity'],
+                page_added += project_message(source, message, message['author_identity'],
                     [recipient['identity'] for recipient in message['recipients']],
                     message.get('sender_session'), local_person_id=owner_id)
-            total = refresh_exchange_people()
+            added += page_added
+            # An exchange's people change only with a new message (project_message refuses a changed one), and
+            # the refresh reads every projected message, so a page that adds none keeps the last count.
+            if page_added or state.get('messages') is None:
+                total = refresh_exchange_people()
+            else:
+                total = state['messages']
             state = {**state, 'source': source, 'cursor': page['next_cursor'],
                      'viewer_participant_id': viewer['participant_id'],
                      'local_person_id': owner_id, 'last_success': time.time(),

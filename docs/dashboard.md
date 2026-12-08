@@ -161,6 +161,9 @@ The importer is `scripts/sync_teamcomms_dialog.py`, scheduled once a minute in
 configuration at `~/.config/teamcomms/torre-ai/connector.json`; credentials are
 not copied into the web application. A commit-safe broker cursor and projection
 inserts are saved together. A local process lock prevents overlapping runs.
+Reply membership (`refresh_exchange_people`, a pass over every projected
+message) is recomputed only after a page that adds a message, since a
+projected message never changes.
 The page reports incomplete, failed or stale imports instead of implying full
 coverage. An initial bounded catch-up can be run with `--max-pages 1000`.
 
