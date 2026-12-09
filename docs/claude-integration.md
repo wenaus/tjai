@@ -70,8 +70,11 @@ claude mcp add --transport http tjai https://etaverse.com/tjai/mcp/ \
 
 ## Claude Code Settings
 
-The canonical settings file is `tjrepo/computers/common/claude-settings.json`,
-symlinked to `~/.claude/settings.json`. tjai-relevant facts:
+Claude Code settings live in the `tjconfig` repository
+(`~/github/tjconfig/computers/common/`). `~/.claude/settings.json` links to
+the host's realm file, `claude-settings-<realm>.json`, which
+`compose-claude-settings.py` writes from the common `claude-settings.json`
+(`claude-realms.md` there). tjai-relevant facts:
 
 - The MCP bearer token flows through the repo-level `.mcp.json`
   (`${TJAI_MCP_TOKEN}` env expansion), enabled by
@@ -81,11 +84,13 @@ symlinked to `~/.claude/settings.json`. tjai-relevant facts:
   `defaultMode: "auto"`.
 - The status line command is `python3 ~/.claude/statusline.sh`.
 
-Settings and status line are maintained in `tjrepo/computers/common/`. Symlink them:
+Settings and status line are maintained in `tjconfig/computers/common/`.
+Symlink them, using the host's realm (`tech` shown); on an existing host,
+tjconfig's `migrate-links.py` retargets the links (its `docs/config-cutover.md`):
 
 ```bash
-ln -s ~/github/tjrepo/computers/common/claude-settings.json ~/.claude/settings.json
-ln -s ~/github/tjrepo/computers/common/claude-statusline.sh ~/.claude/statusline.sh
+ln -s ~/github/tjconfig/computers/common/claude-settings-tech.json ~/.claude/settings.json
+ln -s ~/github/tjconfig/computers/common/claude-statusline.sh ~/.claude/statusline.sh
 ```
 
 The status line shows machine location, working directory, model, git branch,
@@ -238,7 +243,7 @@ for the complete argument and retry contract.
 
 ### Hook Scripts
 
-Located in `computers/common/claude-hooks/`:
+Located in `tjconfig/computers/common/claude-hooks/`:
 - `load.py` — SessionStart (synchronous). Prints SYSPROMPT.md, the
   authoritative local date in America/New_York (overriding Claude Code's
   UTC-derived date context), a mandatory session-start bootstrap directive
@@ -251,7 +256,7 @@ Located in `computers/common/claude-hooks/`:
   when its last message matches ownership-dodging, session-quitting, or
   permission-seeking phrases; counts firings by category in SysConfig.
 
-Codex equivalents live in `computers/common/codex-hooks/`:
+Codex equivalents live in `tjconfig/computers/common/codex-hooks/`:
 - `codex_load.py` — SessionStart context and recent dialog injection.
 - `codex_record.py` — UserPromptSubmit + Stop dialog recording.
 - `codex_sysprompt.md` — Static Codex context injected at session start.
@@ -357,7 +362,7 @@ Adding a new machine:
 Hook paths in `claude-settings.json` reference `~/.claude/hooks/`:
 
 ```bash
-ln -s ~/github/tjrepo/computers/common/claude-hooks ~/.claude/hooks
+ln -s ~/github/tjconfig/computers/common/claude-hooks ~/.claude/hooks
 ```
 
 Environment variables (in `~/.env`, sourced by `~/.bash_profile`):
