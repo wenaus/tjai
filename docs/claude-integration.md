@@ -337,6 +337,13 @@ and passes it as `location_name=` to `get_ai_guidance`. The server looks up
 the `<location_name>_details` entry and appends it to the returned guidance
 list. No extra round-trip; no new tool call.
 
+Scopes: guidance that applies only to some machines' work carries
+`data.scopes` (for example `["worlds"]` for virtual-world builds and art,
+`["computer-use"]` for desktop control on a Mac). A machine's details entry
+lists the scopes that do not apply there in `data.guidance_skip_scopes`, and
+`get_ai_guidance` with that `location_name` leaves those entries out.
+swf-testbed skips `worlds` and `computer-use`.
+
 Missing entry: if the server can't find `<location_name>_details`, it
 appends an info-type notice to the result list naming the missing entry and
 the recipe to create it. Claude surfaces this to the user so the gap is

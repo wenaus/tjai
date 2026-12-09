@@ -385,11 +385,26 @@ def get_ai_guidance(context=None, location_name=None, audience=None, include_gen
         '-timestamp_modified',
     )
 
+    # A machine's details entry may name guidance scopes that do not apply on
+    # it (data.guidance_skip_scopes); guidance tagged with one of them in
+    # data.scopes is left out for that machine.
+    details = None
+    skip_scopes = set()
+    if location_name:
+        details = Entry.objects.select_related('context').filter(
+            data__entry_id=f"{location_name}_details",
+            deleted_at__isnull=True,
+        ).prefetch_related('tags').first()
+        if details and isinstance(details.data, dict):
+            skip_scopes = set(details.data.get('guidance_skip_scopes') or [])
+
     results = []
     for entry in qs:
         entry_data = entry.data if isinstance(entry.data, dict) else {}
         entry_audiences = entry_data.get('audiences')
         if entry_audiences and audience not in entry_audiences:
+            continue
+        if skip_scopes.intersection(entry_data.get('scopes') or []):
             continue
         entry_context = entry.context.name if entry.context else None
         if entry_context is None and not include_general:
@@ -403,13 +418,9 @@ def get_ai_guidance(context=None, location_name=None, audience=None, include_gen
     # Per-machine details entries are kind='memory' (facts about a machine, not
     # AI behavioral rules), so they don't appear in the kind='ai' query above
     # and don't leak between machines. They're fetched by entry_id regardless
-    # of kind when location_name is supplied.
+    # of kind when location_name is supplied (fetched above).
     if location_name:
         details_id = f"{location_name}_details"
-        details = Entry.objects.select_related('context').filter(
-            data__entry_id=details_id,
-            deleted_at__isnull=True,
-        ).prefetch_related('tags').first()
         if details:
             results.append(_format_entry(details))
         else:

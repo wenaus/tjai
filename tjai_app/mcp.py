@@ -437,7 +437,8 @@ async def get_ai_guidance(
                  `~/.tjai/config.json` and passes it here. If no such entry
                  exists, an info notice is appended to the results telling
                  you to surface that fact to the user so the missing entry
-                 can be authored.
+                 can be authored. Guidance whose data.scopes names a scope in
+                 the machine entry's data.guidance_skip_scopes is left out.
         offset: Entry offset for the next bounded page. Start at 0.
         audience: Model-provider family requesting guidance. Active values are
                  openai and anthropic. Entries with no data.audiences apply
