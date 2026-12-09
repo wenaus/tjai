@@ -372,7 +372,7 @@ async def get_calendar(
 
 
 @mcp.tool()
-async def get_profile(offset: int = 0) -> str:
+async def get_profile(offset: int = 0, location_name: str = None) -> str:
     """
     Get all profile entries about the user.
 
@@ -386,13 +386,17 @@ async def get_profile(offset: int = 0) -> str:
 
     Args:
         offset: Entry offset for the next bounded page. Start at 0.
+        location_name: This machine's location_name from ~/.tjai/config.json.
+                 Profile entries whose data.scopes names a scope in the
+                 machine's <location_name>_details data.guidance_skip_scopes
+                 are left out.
 
     Returns:
         A bounded page with entries, entry_count, returned_count, offset,
         next_offset, and complete. Each entry contains only instruction-bearing
         fields: entry_id, content, kind, and optional context and priority.
     """
-    result = await sync_to_async(services.get_profile)()
+    result = await sync_to_async(services.get_profile)(location_name)
     return _json_text(_startup_context_page(result, offset))
 
 

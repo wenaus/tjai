@@ -268,15 +268,15 @@ Codex equivalents live in `tjconfig/computers/common/codex-hooks/`:
 
 `load.py` emits a per-machine directive instructing the model to call
 `mcp__tjai__get_ai_guidance(context=X, location_name=Y, audience="anthropic")` and
-`mcp__tjai__get_profile()` before responding to the user's first message,
+`mcp__tjai__get_profile(location_name=Y)` before responding to the user's first message,
 regardless of message content. Mapping lives in `HOSTNAME_CONTEXTS` inside
 `load.py`, keyed by `location_name` from `~/.tjai/config.json` (fallback:
 `socket.gethostname()`). Unknown hosts fall back to a general-guidance
 directive (no `context` arg) and a stderr warning — the universal rules still
 apply, and the warning makes the unmapped host discoverable via
 `claude --verbose`. Add an entry to `HOSTNAME_CONTEXTS` to also load
-project-specific guidance. The profile call is host-independent and always
-included.
+project-specific guidance. The profile call is always included; it carries
+`location_name` when the config sets it, so a machine's skipped scopes apply.
 
 Both startup tools return compact, size-bounded pages. The model must follow
 `next_offset` with otherwise identical arguments until `complete=true`; stopping
@@ -342,7 +342,9 @@ Scopes: guidance that applies only to some machines' work carries
 `["computer-use"]` for desktop control on a Mac). A machine's details entry
 lists the scopes that do not apply there in `data.guidance_skip_scopes`, and
 `get_ai_guidance` with that `location_name` leaves those entries out.
-swf-testbed skips `worlds` and `computer-use`.
+`get_profile` with that `location_name` does the same for profile entries:
+the non-work entries (portrait, Etaverse, KozyKorner, design taste) carry
+`["personal"]`. swf-testbed skips `worlds`, `computer-use` and `personal`.
 
 Missing entry: if the server can't find `<location_name>_details`, it
 appends an info-type notice to the result list naming the missing entry and

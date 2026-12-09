@@ -364,12 +364,35 @@ def get_calendar(start_date=None, end_date=None, context=None, days=None,
     return results
 
 
-def get_profile():
+def _machine_scopes(location_name):
+    """A machine's details entry and the scopes it leaves out.
+
+    The <location_name>_details entry lists in data.guidance_skip_scopes the
+    scopes that do not apply on that machine; guidance and profile entries
+    whose data.scopes names one of them are left out of its startup reads.
+    """
+    if not location_name:
+        return None, set()
+    details = Entry.objects.select_related('context').filter(
+        data__entry_id=f"{location_name}_details",
+        deleted_at__isnull=True,
+    ).prefetch_related('tags').first()
+    data = details.data if details and isinstance(details.data, dict) else {}
+    return details, set(data.get('guidance_skip_scopes') or [])
+
+
+def _scoped_out(entry, skip_scopes):
+    data = entry.data if isinstance(entry.data, dict) else {}
+    return bool(skip_scopes.intersection(data.get('scopes') or []))
+
+
+def get_profile(location_name=None):
     qs = Entry.objects.filter(
         kind='profile',
         deleted_at__isnull=True,
     ).select_related('context').prefetch_related('tags').order_by('-timestamp_modified')
-    return [_format_entry(entry) for entry in qs]
+    _, skip_scopes = _machine_scopes(location_name)
+    return [_format_entry(entry) for entry in qs if not _scoped_out(entry, skip_scopes)]
 
 
 def get_ai_guidance(context=None, location_name=None, audience=None, include_general=True):
@@ -385,18 +408,7 @@ def get_ai_guidance(context=None, location_name=None, audience=None, include_gen
         '-timestamp_modified',
     )
 
-    # A machine's details entry may name guidance scopes that do not apply on
-    # it (data.guidance_skip_scopes); guidance tagged with one of them in
-    # data.scopes is left out for that machine.
-    details = None
-    skip_scopes = set()
-    if location_name:
-        details = Entry.objects.select_related('context').filter(
-            data__entry_id=f"{location_name}_details",
-            deleted_at__isnull=True,
-        ).prefetch_related('tags').first()
-        if details and isinstance(details.data, dict):
-            skip_scopes = set(details.data.get('guidance_skip_scopes') or [])
+    details, skip_scopes = _machine_scopes(location_name)
 
     results = []
     for entry in qs:
@@ -404,7 +416,7 @@ def get_ai_guidance(context=None, location_name=None, audience=None, include_gen
         entry_audiences = entry_data.get('audiences')
         if entry_audiences and audience not in entry_audiences:
             continue
-        if skip_scopes.intersection(entry_data.get('scopes') or []):
+        if _scoped_out(entry, skip_scopes):
             continue
         entry_context = entry.context.name if entry.context else None
         if entry_context is None and not include_general:

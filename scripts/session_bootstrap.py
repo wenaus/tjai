@@ -140,7 +140,7 @@ def render_entries(title, entries):
 
 def build(location, contexts, read=call, *, native_id=None):
     # Profile is acquired first. Every required guidance page follows.
-    profile = list(pages("get_profile", {}, read))
+    profile = list(pages("get_profile", {"location_name": location} if location else {}, read))
     rules = guidance(contexts, location, read)
     parts = [f"# Session bootstrap — {location}", render_entries("Profile", profile),
              render_entries("Guidance and machine facts", rules)]
