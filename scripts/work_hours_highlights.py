@@ -35,6 +35,8 @@ CHECKS = [
     (r'\b(Calendar|calendar|moved to \d|entry was added|entries were added)\b', 'calendar housekeeping'),
     (r'\b(really|genuinely|actually|quietly|beautiful|great|neat)\b', 'intensifier or color'),
     (r'\b(fuck\w*|shit\w*|bullshit|damn\w*|crap\w*|asshole\w*)\b', 'profanity'),
+    # a quantity is written with thousands commas, an identifier (task, job, PR) without: only the first is checked
+    (r'\b\d{1,3}(?:,\d{3}){2,}\b|\b(?:[1-9]\d,|[1-9]\d\d,)\d{3}\b', 'a 5, 6 or 7 digit number: round to k'),
 ]
 
 
@@ -92,7 +94,15 @@ def checked(weeks):
         sys.exit('refused, nothing written:\n  ' + '\n  '.join(faults))
 
 
-def publish(weeks, replace, dry_run):
+def committed_weeks(path):
+    """The weeks as the text file last committed them: what is on the page unless Torre has edited it since."""
+    import subprocess
+    here = os.path.dirname(os.path.abspath(path))
+    shown = subprocess.run(['git', '-C', here, 'show', f'HEAD:./{os.path.basename(path)}'], capture_output=True, text=True)
+    return weeks_of(shown.stdout) if shown.returncode == 0 and WEEK.search(shown.stdout) else {}
+
+
+def publish(weeks, replace, dry_run, before):
     for head, block in weeks.items():
         page = get_entry(PAGE)
         content = page['content']
@@ -103,6 +113,9 @@ def publish(weeks, replace, dry_run):
             start = at[0].start()
             nxt = re.search(r'(?m)^## ', content[at[0].end():])
             old = content[start:at[0].end() + nxt.start()] if nxt else content[start:]
+            if old.strip() != before.get(head, '').strip():
+                sys.exit(f'{head}: the page differs from the last committed text of this week, so it was edited there '
+                         '(his edits): put them into the text file and commit it before --replace')
             new, what = block, 'replaced'
         else:
             newest = re.search(r'(?m)^## .*$', content)
@@ -139,7 +152,7 @@ def main():
     with open(args.text) as f:
         weeks = weeks_of(f.read())
     checked(weeks)
-    publish(weeks, args.replace, args.dry_run)
+    publish(weeks, args.replace, args.dry_run, committed_weeks(args.text))
 
 
 if __name__ == '__main__':
