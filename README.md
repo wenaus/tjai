@@ -77,6 +77,7 @@ with `deploy/update_from_dev.sh`.
 | [Claude Integration](docs/claude-integration.md) | MCP setup, Claude Code settings, dialog memory |
 | [Telegram Bot](docs/telegram.md) | Voice/text assistant, setup, voice commands, Mini App |
 | [Add-ons: Gmail & Chrome](docs/addons.md) | Gmail calendar add-on, Chrome bookmark extension |
+| [Mail Filters](docs/mail-filters.md) | Defined Gmail searches run by the Gmail add-on; subscribed AI sessions are messaged only about new matches |
 | [Bulk Import](docs/bulk-import.md) | Importing bookmarks from external sources |
 | [Entry Versions](docs/versions.md) | Automatic version history, MCP retrieval, change detection |
 

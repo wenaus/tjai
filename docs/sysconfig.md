@@ -60,6 +60,7 @@ list.
 | `wrangler_*` | Wrangler daemon heartbeat, PID, start time, work in flight | [wrangler.md](wrangler.md) |
 | `worker_capability_<cap>_lastpoll` | Last poll per remote-worker capability, `{machine_id, ts}` | [remote-workers.md](remote-workers.md) |
 | `tg_*` | Telegram bot heartbeat and voice mode | [telegram.md](telegram.md) |
+| `mail_filters`, `mail_filter_<name>_state` | Mail filter definitions; each filter's reported message ids per subscriber and its last run | [mail-filters.md](mail-filters.md) |
 | `timezone`, `sync_interval_seconds`, `dashboard_named_sort`, `daily_history_rerun_date` | Single settings and requests | [dashboard.md](dashboard.md), [configuration.md](configuration.md), [agents.md](agents.md) |
 | `gmail_addon_api_key`, `mcp_bearer_token` | The REST bearer and the MCP service bearer | [addons.md](addons.md), [mcp.md](mcp.md) |
 

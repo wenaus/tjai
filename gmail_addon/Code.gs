@@ -1876,3 +1876,102 @@ function setApiKey(key) {
   PropertiesService.getUserProperties().setProperty('TJAI_API_KEY', key);
   Logger.log('API key set.');
 }
+
+
+// ============================================================
+// Mail filters (docs/mail-filters.md)
+// ============================================================
+//
+// A timer runs each enabled TJAI mail filter's Gmail query and reports the
+// matching messages to TJAI, which messages the filter's subscribers about
+// the new ones. Mail is only read: nothing is sent, labelled, archived or
+// marked read. Only the subject, sender, date, Gmail snippet and link of a
+// matching message leave the mailbox.
+
+var TJAI_MAIL_FILTERS_URL = 'https://etaverse.com/tjai/api/mail-filters';
+var TJAI_MAIL_FILTER_REPORT_URL = 'https://etaverse.com/tjai/api/mail-filters/report';
+var MAIL_FILTER_MINUTES = 15;
+
+/**
+ * Run once from the script editor: installs the timer that runs
+ * runMailFilters every MAIL_FILTER_MINUTES, replacing an earlier one.
+ */
+function installMailFilterTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'runMailFilters') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('runMailFilters').timeBased().everyMinutes(MAIL_FILTER_MINUTES).create();
+  Logger.log('runMailFilters installed, every ' + MAIL_FILTER_MINUTES + ' minutes.');
+}
+
+/** The timer's function: every enabled filter is run and reported. */
+function runMailFilters() {
+  var filters = tjaiJson_('get', TJAI_MAIL_FILTERS_URL).filters || [];
+  var account = Gmail.Users.getProfile('me').emailAddress;
+  filters.forEach(function (f) {
+    var report = { name: f.name, ok: true, messages: [] };
+    try {
+      report.messages = mailFilterMessages_(f.query, account);
+    } catch (err) {
+      report.ok = false;
+      report.error = String((err && err.message) || err);
+    }
+    var answer = tjaiJson_('post', TJAI_MAIL_FILTER_REPORT_URL, report);
+    console.log('mail filter ' + f.name + ': ' + answer.outcome +
+                (answer.sent ? ', ' + answer.sent + ' sent' : ''));
+  });
+}
+
+/** Every message matching a Gmail query: id, thread, subject, sender, date, snippet, link. */
+function mailFilterMessages_(query, account) {
+  var out = [];
+  var pageToken;
+  do {
+    var page = Gmail.Users.Messages.list('me', { q: query, maxResults: 100, pageToken: pageToken });
+    (page.messages || []).forEach(function (ref) {
+      var msg = Gmail.Users.Messages.get('me', ref.id,
+        { format: 'metadata', metadataHeaders: ['Subject', 'From'] });
+      var headers = {};
+      ((msg.payload && msg.payload.headers) || []).forEach(function (h) {
+        headers[h.name.toLowerCase()] = h.value;
+      });
+      out.push({
+        id: msg.id,
+        thread_id: msg.threadId,
+        subject: headers.subject || '',
+        from: headers.from || '',
+        date_ms: Number(msg.internalDate) || 0,
+        snippet: msg.snippet || '',
+        link: 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(account) +
+              '#all/' + msg.threadId
+      });
+    });
+    pageToken = page.nextPageToken;
+  } while (pageToken);
+  return out;
+}
+
+/** A JSON call to TJAI with the add-on key; throws with TJAI's error on failure. */
+function tjaiJson_(method, url, payload) {
+  var options = {
+    method: method,
+    headers: { 'Authorization': 'Bearer ' + getApiKey_() },
+    muteHttpExceptions: true
+  };
+  if (payload) {
+    options.contentType = 'application/json';
+    options.payload = JSON.stringify(payload);
+  }
+  var response = UrlFetchApp.fetch(url, options);
+  var code = response.getResponseCode();
+  var body;
+  try {
+    body = JSON.parse(response.getContentText());
+  } catch (err) {
+    throw new Error(url + ': HTTP ' + code + ' (non-JSON response)');
+  }
+  if (code !== 200 || body.status !== 'ok') {
+    throw new Error(url + ': ' + (body.error || 'HTTP ' + code));
+  }
+  return body;
+}

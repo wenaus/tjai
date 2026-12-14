@@ -9346,6 +9346,45 @@ def api_capcom_notice(request):
 
 
 @csrf_exempt
+@require_http_methods(["GET"])
+@rest_api_auth_required
+def api_mail_filters(request):
+    """The enabled mail filters' names and queries, read by the Gmail add-on (docs/mail-filters.md)."""
+    from . import mail_filters
+    try:
+        return JsonResponse({'status': 'ok', 'filters': mail_filters.filters()})
+    except ValueError as e:
+        logger.error("mail filters: %s", e)
+        return JsonResponse({"error": str(e)}, status=500)
+
+
+@csrf_exempt
+@require_http_methods(["POST"])
+@rest_api_auth_required
+def api_mail_filter_report(request):
+    """One run of a mail filter, posted by the Gmail add-on (docs/mail-filters.md).
+
+    Body: {name, ok, error?, messages: [{id, thread_id, subject, from, date_ms,
+    snippet, link}]}. Answers the run's outcome and how many messages were sent.
+    """
+    from . import mail_filters
+    try:
+        data = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({"error": "Invalid JSON"}, status=400)
+    name = (data.get('name') or '').strip()
+    if not name:
+        return JsonResponse({"error": "name is required"}, status=400)
+    try:
+        result = mail_filters.report(name, bool(data.get('ok', True)), data.get('messages') or [],
+                                     data.get('error') or '')
+    except ValueError as e:
+        logger.error("mail filter %s report refused: %s", name, e)
+        return JsonResponse({"error": str(e)}, status=400)
+    return JsonResponse({'status': 'ok', **result})
+
+
+@csrf_exempt
 @require_http_methods(["POST"])
 @rest_api_auth_required
 def api_capcom_run(request):

@@ -18,7 +18,7 @@ A Gmail sidebar add-on that creates tjai entries from the email being viewed. Th
 ### Files
 
 - `gmail_addon/Code.gs` — Apps Script code, manually pasted into the [Apps Script project](https://script.google.com/home/projects/18IPT5WjVYnsecm_j9Sv8LSsgbYi9hDM49Pjxc48rWH9tGNLbaN4Fq4jO/edit)
-- `gmail_addon/appsscript.json` — Manifest with the advanced Gmail v1 service (OAuth scopes: `gmail.addons.execute`, `gmail.readonly`, `script.external_request`)
+- `gmail_addon/appsscript.json` — Manifest with the advanced Gmail v1 service (OAuth scopes: `gmail.addons.execute`, `gmail.readonly`, `script.external_request`, and `script.scriptapp` for the mail filter timer)
 - Server endpoint: `api/add-entry` in `tjai_app/views.py` (Bearer token auth)
 
 ### Setup
@@ -66,6 +66,14 @@ The files are served at `/tjai/capture/<entry uuid>/<file>` as public reads: any
 The **Captures** page (`/tjai/captures/`, menu link) is a public read too. It lists every stash newest first with its images, rendered server-side with absolute image URLs so that a GET of the page is the list; a logged-in session also sees a Delete button per capture and one per image, and deletion requires that login. Deleting a capture removes its files and moves the entry to Trash; restoring the entry does not restore the files. Deleting an image removes that file and its line from the entry, and deleting the last image deletes the capture.
 
 Files: `tjai_app/captures.py` (storage, listing, delete); the `api_add_capture`, `capture_file`, `captures_page`, and `api_capture_delete` views in `tjai_app/views.py`; `tjai_app/templates/tjai_app/captures.html`; `scripts/test_captures.py` (functionality test through Django's test client).
+
+### Mail filters
+
+The add-on also runs TJAI's mail filters on a 15-minute timer
+(`runMailFilters`, installed once with `installMailFilterTrigger`): each
+enabled filter's Gmail query is run read-only and its matches are reported to
+TJAI, which messages subscribed AI sessions about the new ones. See
+[mail-filters.md](mail-filters.md).
 
 ---
 
