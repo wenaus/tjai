@@ -1,0 +1,85 @@
+{
+  "hours": 16,
+  "weeks": [
+    {
+      "workweek": "20261107",
+      "keep": [
+        "ePIC production: PanDA, JEDI and pilot",
+        "ePIC production: segfault program, trials and operations",
+        "SWF testbed and monitor"
+      ],
+      "meetings": [
+        "Streaming WG",
+        "testbed/prod meeting",
+        "AC/SCC",
+        "ePIC S&C coordination",
+        "SCDF stakeholders",
+        "SCAC: from Persis Drell's talk, FCC appears to be higher priority than EIC."
+      ]
+    },
+    {
+      "workweek": "20261114",
+      "keep": [
+        "ePIC production: incidents and site commissioning",
+        "ePIC production: Event Service, chunking and the pilot",
+        "ePIC collaboration support and communications"
+      ],
+      "meetings": [
+        "NPPS",
+        "ePIC S&C meetings",
+        "ePIC general meeting: SCAC panel evaluation",
+        "SC/ACC, with the first request-form users",
+        "testbed/prod meeting"
+      ]
+    },
+    {
+      "workweek": "20261121",
+      "keep": [
+        "ePIC production and the SWF testbed"
+      ],
+      "added": [
+        {"heading": "Writing", "bullets": ["The AI4EIC draft on AI in ePIC."]}
+      ],
+      "meetings": [
+        "Streaming WG",
+        "ePIC simulation",
+        "ePIC validation",
+        "NPPS"
+      ]
+    },
+    {
+      "workweek": "20261128",
+      "keep": [
+        "ePIC production: operations and fixes",
+        "ePIC production: request service, pull requests and release",
+        "ePIC collaboration and meetings"
+      ],
+      "meetings": [
+        "ePIC early physics workshop (two days)",
+        "MOSAIC kickoff",
+        "testbed/prod meeting"
+      ]
+    },
+    {
+      "workweek": "20261205",
+      "keep": [
+        "ePIC production operations",
+        "Event Service, pilots and site runtimes",
+        "PCS requests, conveners and trials",
+        "ePIC campaign records and documentation",
+        "Talks, meetings and reports"
+      ],
+      "keep_bullets": [
+        {"from": "ec2dev and MacBook operations", "heading": "ec2dev shared hosting", "prefixes": ["- **Apache outage:**"]}
+      ],
+      "meetings": [
+        "NPPS: WFMS update (tag-team talk)",
+        "MOSAIC Track 2",
+        "testbed/prod meeting (last of the year)",
+        "Markus and Alexei on resources and funding",
+        "ePIC coordination",
+        "ePIC S&C coordination"
+      ]
+    }
+  ]
+}
