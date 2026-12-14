@@ -1481,8 +1481,14 @@ function mailPartBytes_(messageId, part) {
   if (body.attachmentId) {
     body = Gmail.Users.Messages.Attachments.get('me', messageId, body.attachmentId);
   }
-  if (!body || typeof body.data !== 'string') throw new Error('Gmail returned no data for ' + (part.filename || part.mimeType));
-  return Utilities.base64DecodeWebSafe(body.data);
+  // Apps Script's advanced Gmail service returns body data as a byte array;
+  // the REST form is a base64url string. Both are accepted.
+  if (body && Array.isArray(body.data)) return body.data;
+  if (body && typeof body.data === 'string') return Utilities.base64DecodeWebSafe(body.data);
+  // An empty part (size 0) carries no data field; it reads as empty, not as a failure.
+  if (body && !body.size) return [];
+  throw new Error('Gmail returned no data for ' + (part.filename || part.mimeType) +
+                  ' (' + (body && body.size) + ' bytes)');
 }
 
 
