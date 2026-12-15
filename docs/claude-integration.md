@@ -208,6 +208,13 @@ finishes before Claude Code exits. The
 [Claude hook reference](https://code.claude.com/docs/en/hooks) describes their
 lifecycle and settings.
 
+The Codex recorder has the same contract within Codex's synchronous 10-second
+hooks. It writes each prompt to a local pending file before posting it, posts
+rollout assistant messages with their message IDs and timestamps, checkpoints
+after each accepted post and stops before the deadline; the next hook
+continues. Details: tjconfig `computers/common/codex-hooks/README.md`
+§ Dialog recording.
+
 To recover plaintext thinking skipped by the older recorder on a specific
 transcript, run on its originating host with the normal recording environment:
 
