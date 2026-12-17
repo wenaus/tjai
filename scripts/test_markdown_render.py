@@ -14,8 +14,11 @@ import django  # noqa: E402
 
 django.setup()
 
+from types import SimpleNamespace  # noqa: E402
+
 from tjai_app.views import (  # noqa: E402
     _diary_hard_breaks,
+    _entry_header_split,
     _fix_md_list_spacing,
     _linkify_rendered_html,
     _render_markdown,
@@ -187,6 +190,28 @@ def main():
         swept, extensions=["tables", "fenced_code", "pymdownx.arithmatex"])
     assert_contains(diary_html, "Hi Anil,<br>\nSecond line<br>\nThird line</p>", "diary prose renders breaks")
     assert_not_contains(diary_html, "bullet one<br", "diary list renders without breaks")
+
+    # Bullet-glyph lines render one to a line, as on the diary page, with
+    # no change to the text; fenced code keeps its lines as written.
+    glyph_html = _render_markdown(
+        "Any of these:\n\n• one\n• two\n• three\n\nAfter.\n\n```\n• code\n• code\n```",
+        extensions=["tables", "fenced_code", "pymdownx.arithmatex"])
+    assert_contains(glyph_html, "• one<br>\n• two<br>\n• three</p>", "bullet glyph lines break")
+    assert_contains(glyph_html, "• code\n• code", "bullet glyphs in fences untouched")
+
+    # Entry header: a named entry's first stored line is its subtitle (blank
+    # gives none) and the body is the rest; an unnamed entry's title is its
+    # first non-blank line. No line is shown twice.
+    opening = "*Opening paragraph.*"
+    assert_equal(
+        _entry_header_split(SimpleNamespace(name="AID2E", content=f"\n{opening}\n\n## Part")),
+        ("AID2E", "", f"{opening}\n\n## Part"), "named entry, blank first line")
+    assert_equal(
+        _entry_header_split(SimpleNamespace(name="BNL", content="Lab matters\nbody")),
+        ("BNL", "Lab matters", "body"), "named entry subtitle")
+    assert_equal(
+        _entry_header_split(SimpleNamespace(name=None, content="\n\nTitle line\nbody")),
+        ("Title line", "", "body"), "unnamed entry, leading blank lines")
 
     print("markdown render tests passed")
 

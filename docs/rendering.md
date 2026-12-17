@@ -14,7 +14,9 @@ Keep the two in sync when the rendering policy changes.
 
 ## Pipeline (`_render_markdown`)
 
-1. `_fix_md_list_spacing` — repair AI-generated list spacing and hard-wrapped items.
+1. `_bullet_line_breaks` — keep lines opened by a bullet glyph (`•`, `◦`, `▪`, `‣`)
+   one to a line (§ Bullet glyph lines).
+   `_fix_md_list_spacing` — repair AI-generated list spacing and hard-wrapped items.
 2. `markdown.markdown(..., extensions=[nl2br, tables, fenced_code], tab_length=2)`.
 3. `_neutralize_raw_html_hazards`, run before and after — escape `<title>`, `<script>`,
    `<style>`, and similar raw-text tags in content, so a stray tag in an external PR
@@ -41,6 +43,28 @@ and fenced code are left alone. The breaks are invisible in the editor and on th
 page, and the pass is idempotent across saves. An entry saved before the pass existed
 keeps its original text until its next save. `scripts/test_markdown_render.py` covers
 the sweep.
+
+## Bullet glyph lines
+
+A bullet glyph is not a Markdown list marker, so a run of `•` lines would join into
+one paragraph. At render time, `_bullet_line_breaks` gives each glyph line, and a
+non-blank line directly before one, the same hard break that diary saves write, so
+such lines read one to a line on every page as they do on the diary page. Fenced
+code is left alone, and the stored text is unchanged.
+
+## Entry title, subtitle and body
+
+`_entry_header_split` in `views.py` divides an entry for the entry page and the
+public page:
+
+- A named entry's title is its name. Its first stored line is its subtitle, shown
+  under the title; a blank first line gives no subtitle.
+- An unnamed entry's title is its first non-blank line.
+- The body is the content after the line the header shows, so no line appears in
+  both the header and the body.
+
+On the entry page the section links (the table of contents) follow the header, and
+the body follows them.
 
 ## Code blocks
 

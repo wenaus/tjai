@@ -123,6 +123,35 @@ def _diary_hard_breaks(text):
     return '\n'.join(out)
 
 
+_BULLET_GLYPH_RE = re.compile(r'^\s*[•◦▪‣]\s')
+
+
+def _bullet_line_breaks(text):
+    """Keep lines opened by a bullet glyph (•) one to a line, as on the diary page.
+
+    A glyph is not a Markdown list marker, so a run of such lines would join
+    into one paragraph. Each glyph line, and a non-blank line directly before
+    one, gets the hard break that diary saves write; fenced code is left
+    alone. The render changes and the stored text does not. Sync with
+    md_render.py.
+    """
+    lines = text.split('\n')
+    out = []
+    in_fence = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith('```'):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ''
+        if (not in_fence and line.strip() and nxt.strip() and not line.endswith('  ')
+                and (_BULLET_GLYPH_RE.match(line) or _BULLET_GLYPH_RE.match(nxt))):
+            out.append(line + '  ')
+        else:
+            out.append(line)
+    return '\n'.join(out)
+
+
 # HTML elements that put the parser into rcdata / raw-text / plaintext mode,
 # swallowing all following page content until their (often absent) close tag.
 # A literal '<title>' in entry content — e.g. from a commit message like
@@ -195,7 +224,7 @@ def _render_markdown(text, extensions=None):
                                tab_length=2)
         _MD_INSTANCES[key] = md
     safe_text = _neutralize_raw_html_hazards(text)
-    html = md.reset().convert(_fix_md_list_spacing(safe_text))
+    html = md.reset().convert(_fix_md_list_spacing(_bullet_line_breaks(safe_text)))
     html = _neutralize_raw_html_hazards(html)
     return _sanitize_rendered_html(_render_text_fences(html))
 
@@ -3811,6 +3840,23 @@ def _apply_status_filter(qs, filter_statuses, exclude_statuses):
     return qs
 
 
+def _entry_header_split(entry):
+    """An entry page's (title, subtitle, body_text), shared by the entry and public pages.
+
+    A named entry's title is its name and its first stored line is its
+    subtitle; a blank first line gives none. An unnamed entry's title is its
+    first non-blank line. The body is the content after the line the header
+    shows, so no line appears twice.
+    """
+    lines = (entry.content or '').split('\n')
+    if entry.name:
+        return entry.name, lines[0].strip(), '\n'.join(lines[1:]).strip()
+    first = next((i for i, line in enumerate(lines) if line.strip()), None)
+    if first is None:
+        return '', '', ''
+    return lines[first], '', '\n'.join(lines[first + 1:]).strip()
+
+
 @require_http_methods(["GET"])
 def entry_public(request, entry_id=None):
     """Public entry detail page — no auth required. Only serves entries with data.access='public'."""
@@ -3830,10 +3876,7 @@ def entry_public(request, entry_id=None):
             'tags': [],
         })
     # General entries: render via public template
-    lines = [l for l in entry.content.split('\n') if l.strip()]
-    first_line = lines[0] if lines else ''
-    body_lines = entry.content.split('\n')
-    body_text = '\n'.join(body_lines[1:]).strip() if len(body_lines) > 1 else ''
+    title, subtitle, body_text = _entry_header_split(entry)
     fmt = data.get('format') or ('txt' if entry.context_id == 'recipe' else 'md')
     md_exts = (['nl2br', 'tables', 'fenced_code'] if fmt == 'txt'
                else ['tables', 'fenced_code']) + ['pymdownx.arithmatex']
@@ -3878,7 +3921,8 @@ def entry_public(request, entry_id=None):
     content_html = re.sub(r'href="(/tjai/entry/[^"]*)"', _rewrite_internal_link, content_html)
 
     return render(request, 'tjai_app/entry_public.html', {
-        'title': first_line,
+        'title': title,
+        'subtitle': subtitle,
         'content_html': content_html,
         'timestamp': ts,
         'author': data.get('author', ''),
@@ -4119,9 +4163,10 @@ def entry_detail(request, entry_id=None):
             data.pop('content_lines', None)
             entry.data = data
             entry.save(update_fields=['data'])
-    # Body content excludes first line (shown in summary header)
-    body_lines = entry.content.split('\n')
-    body_text = '\n'.join(body_lines[1:]).strip() if len(body_lines) > 1 else ''
+    # The header shows the name and subtitle, or an unnamed entry's first line;
+    # the body is the rest.
+    title, subtitle, body_text = _entry_header_split(entry)
+    first_line = subtitle if entry.name else title
     # Determine content format: explicit data.format overrides auto-detection
     fmt = (data.get('format') if data else None)
     if not fmt:
@@ -4153,14 +4198,13 @@ def entry_detail(request, entry_id=None):
         content_html = content_html.replace('<a href="http', '<a target="_blank" href="http')
         if entry.kind == 'memory':
             content_html, section_links = _add_h2_section_links(content_html)
-    first_line = lines[0] if lines else ''
     if entry.context_id == 'poetry':
         content_lines = entry.content.split('\n')
         poem_title = content_lines[0] if content_lines else ''
         poem_body = '\n'.join(content_lines[1:]) if len(content_lines) > 1 else ''
         return render(request, 'tjai_app/entry_detail_poetry.html', {
             'entry': entry,
-            'title': first_line,
+            'title': title,
             'poem_title': poem_title,
             'poem_body': poem_body,
             'tags': tags,

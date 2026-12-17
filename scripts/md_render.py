@@ -87,6 +87,29 @@ def _fix_md_list_spacing(text):
     return '\n'.join(result)
 
 
+_BULLET_GLYPH_RE = re.compile(r'^\s*[•◦▪‣]\s')
+
+
+def _bullet_line_breaks(text):
+    """Keep lines opened by a bullet glyph (•) one to a line, as on the diary page.
+    Kept in sync with tjai_app.views._bullet_line_breaks."""
+    lines = text.split('\n')
+    out = []
+    in_fence = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith('```'):
+            in_fence = not in_fence
+            out.append(line)
+            continue
+        nxt = lines[i + 1] if i + 1 < len(lines) else ''
+        if (not in_fence and line.strip() and nxt.strip() and not line.endswith('  ')
+                and (_BULLET_GLYPH_RE.match(line) or _BULLET_GLYPH_RE.match(nxt))):
+            out.append(line + '  ')
+        else:
+            out.append(line)
+    return '\n'.join(out)
+
+
 # HTML elements that put the parser into rcdata / raw-text / plaintext mode,
 # swallowing all following page content until their (often absent) close tag.
 # A literal '<title>' in content — e.g. from a PR/commit "PR #<N>: <title>" —
@@ -148,7 +171,7 @@ def render_markdown(text, extensions=None):
     # (generic) carries \(...\) LaTeX through markdown for KaTeX to typeset.
     cfgs = {'pymdownx.arithmatex': {'generic': True}} if 'pymdownx.arithmatex' in exts else {}
     safe_text = _neutralize_raw_html_hazards(text)
-    html = markdown.markdown(_fix_md_list_spacing(safe_text), extensions=exts,
+    html = markdown.markdown(_fix_md_list_spacing(_bullet_line_breaks(safe_text)), extensions=exts,
                              extension_configs=cfgs, tab_length=2)
     html = _neutralize_raw_html_hazards(html)
     return _sanitize_rendered_html(_render_text_fences(html))
