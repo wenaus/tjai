@@ -34,9 +34,13 @@ minutes apart. Click the filtered count to see the original sequence.
 Turn **Distilled** off to see each turn separately.
 Previews and expanded turns use the TeamComms Entries Markdown renderer.
 Click a link to open it or the surrounding text to expand or collapse a turn.
-**Links in dialog** collects URLs automatically from the loaded turns outside
-filtered groups. Each URL appears once, most recent mention first. Hover
-over a link to see its speaker, session, time and destination.
+**Selected links** shows references singled out in the loaded dialog.
+An author can include a descriptive Markdown link title. A participating
+assistant can also select links after reading the conversation. Use
+`edit_entry_metadata` with `keep_time=true` and a `data.scroll_links` map
+from exact destination URL to descriptive label. Preserve any existing
+selections. The browser checks each destination against the turn. Turn
+**Distilled** off for all links. Hover for speaker, session, time and URL.
 
 Search uses the dialog full-text index across the selected sessions.
 **Context** shows surrounding turns. **Entry** opens the TJAI record and

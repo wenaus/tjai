@@ -108,6 +108,7 @@ def _feed(params):
             who['source'] == 'TJAI' or (author.get('participant_kind') or author.get('kind')) == 'ai')
         turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid,
                           ai_peer=ai_peer,
+                          scroll_links=data.get('scroll_links') or {},
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
                           speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))
