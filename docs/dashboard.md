@@ -25,9 +25,10 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 one or more session names to follow their conversations across restarts.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
-**Distilled** folds AI peer messages and routine updates, including new Codex progress messages.
-Older recordings lack the progress flag, so only some short updates are
-recognized. Messages from the same human in one session join into one
+**Distilled** folds AI peer messages and recognizes some short progress
+updates by their wording. Codex records answers during work as well as
+progress updates under `commentary`. That phase alone never hides a reply.
+Messages from the same human in one session join into one
 paragraph across filtered turns when consecutive messages are at most five
 minutes apart. Click the filtered count to see the original sequence.
 Turn **Distilled** off to see each turn separately.
