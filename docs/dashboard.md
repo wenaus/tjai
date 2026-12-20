@@ -28,6 +28,8 @@ measures time since the latest dialog turn across restarts.
 **Distilled** folds routine updates, including new Codex progress messages.
 Older recordings lack the progress flag, so only some short updates are
 recognized. Expand a group or choose **All** to read the original turns.
+Previews and expanded turns use the TeamComms Entries Markdown renderer.
+Click a link to open it or the surrounding text to expand or collapse a turn.
 **Links in dialog** collects URLs automatically from the loaded turns outside
 filtered groups. Each URL appears once, most recent mention first. Hover
 over a link to see its speaker, session, time and destination.

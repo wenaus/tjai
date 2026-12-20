@@ -108,7 +108,7 @@ def _feed(params):
             'data__session_id', 'data__hostname', 'data__client', 'timestamp_created').first()
         if last:
             choices[identify(*last[:3])]['latest'] = last[3]
-    return dict(turns=turns, sessions=choices, before=before, after=after)
+    return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 
 
 @login_required
