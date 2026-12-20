@@ -111,3 +111,11 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Every 10 min — review each script change against the requirements of what it reaches
 # (primus docs/ASSET_CATALOG.md § Requirements; line added by primus deploy/catalog_ci.sh)
 */10 * * * * flock -n /tmp/catalog_ci.lock bash -c 'set -a; . /home/admin/.env; set +a; exec /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_ci' >> /tmp/cron_catalog_ci.log 2>&1
+
+# Daily 07:43 UTC: measure every kit in Dropbox (files, bytes, digest, place) into its build's kit record
+# (primus docs/KITS.md § The kit record; line added by primus deploy/catalog_kits.sh)
+43 7 * * * flock -n /tmp/catalog_kits.lock /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_kits --go >> /tmp/cron_catalog_kits.log 2>&1
+
+# Every quarter hour: measure the sheets of builds in force and of each article's newest build into the catalog
+# (primus docs/KITS.md § The sheets; line added by primus deploy/catalog_sheets.sh)
+7,22,37,52 * * * * /var/www/primus/.venv/bin/python /var/www/primus/manage.py catalog_sheets --go >> /tmp/cron_catalog_sheets.log 2>&1
