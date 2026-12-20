@@ -36,9 +36,9 @@ Message headers show the audience and topic when available. **Shared dialog**
 identifies transcript turns. Older local captures without a corresponding
 TeamComms import remain in their original dialog.
 
-When **TeamComms** is selected or pinned, **People** shows who contributed
-in the past seven days, most recent first. Click a name to open that
-person's latest contribution. **via AI** means their AI sent it. Receiving
+When **TeamComms** is selected or pinned, **People last week** shows who
+contributed directly or through their AI in the past seven days, most recent
+first. Click a name to open that person's latest contribution. Receiving
 a message alone does not count as activity. Scroll omits automatic **AI Hi**
 greetings from the conversation and activity times. Dialog retains them.
 
