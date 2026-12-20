@@ -262,14 +262,25 @@ Located in `tjconfig/computers/common/claude-hooks/`:
 - `stop-phrase-guard.sh` — Stop hook that blocks the assistant from stopping
   when its last message matches ownership-dodging, session-quitting, or
   permission-seeking phrases; counts firings by category in SysConfig.
+- `git_guard.py` — PreToolUse (Bash). A link to the Codex hook of the same
+  name; one module serves both clients.
 
 Codex equivalents live in `tjconfig/computers/common/codex-hooks/`:
 - `codex_load.py` — SessionStart context and recent dialog injection.
 - `codex_record.py` — UserPromptSubmit + Stop dialog recording.
 - `codex_sysprompt.md` — Static Codex context injected at session start.
-- `git_guard.py` — PreToolUse hook blocking destructive git commands
-  (`restore`, `clean`, `revert`) in shell calls.
+- `git_guard.py` — PreToolUse hook blocking Git commands that discard work
+  or delete branches: `restore`, `clean`, `revert`, `reset --hard`, path
+  `checkout` and `checkout --force`, `switch --discard-changes`, `stash
+  drop|clear`, `branch -d|-D`, and `push` with `--delete`, `--prune`,
+  `--mirror` or a `:ref` refspec. It parses `git -C`, `sudo`, `env` and
+  `bash -c` forms.
 - `hooks.json` — Codex hook wiring for the above.
+
+Claude Code settings (`claude-settings.json`) also carry `permissions.deny`
+rules for the same Git commands and for `rm -rf` and its flag variants, and
+an `ask` rule for the claude.ai Gmail connector. Deny rules match command
+text only; the hook covers the forms they miss.
 
 ### Session-Start Bootstrap Directive
 
