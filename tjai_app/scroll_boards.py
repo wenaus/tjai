@@ -50,7 +50,7 @@ def board_links(turns, user_id):
                 index[origin].setdefault('boardLinks', []).append({'id': pk, 'board': data['scroll_board']})
 
 
-def board_turn(row, user_id):
+def board_turn(row, user_id, access):
     data = row.data
     key = data['scroll_board']
     href = (reverse('entry_detail', args=[row.pk]) if key == MY else
@@ -58,7 +58,9 @@ def board_turn(row, user_id):
     own = data.get('board_owner') == str(user_id)
     return dict(id=row.pk, time=row.timestamp_created, session=key, role='note',
                 speaker=data.get('board_author', 'Me'), text=row.content,
-                canDelete=key == MY and own,
+                boardUrl=href + '?board=tc' if key == TC else None,
+                canDelete=own if key == MY else bool(access and (
+                    access['id'] == data.get('tc_creator') or access['role'] == 'admin')),
                 origin=data.get('board_origin') if own else None,
                 originBoard=data.get('origin_board') if own else None,
                 href=href, revision=row.timestamp_modified)
@@ -142,8 +144,10 @@ def project(source, entry, author):
     if TAG not in state['tags'] or state['status'] != 'active' or entry.get('next_content_offset') is not None:
         raise ValueError('Invalid board item')
     stamp = datetime.fromisoformat(entry.get('modified_at') or entry['created_at']).timestamp()
+    created_at = datetime.fromisoformat(entry.get('entry_created_at') or entry['created_at']).timestamp()
     pk = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{source}/entries/{identity}'))
-    data = dict(scroll_board=TC, tc_entry=identity, tc_revision=entry['revision'], board_author=author)
+    data = dict(scroll_board=TC, tc_entry=identity, tc_revision=entry['revision'],
+                tc_creator=entry.get('creator_id'), board_author=author)
     title = state.get('title') or ''
     content = state['content']
     marker = re.search(r'\n\n<!-- scroll-ref:([0-9a-f-]{36}) -->\s*$', content)
@@ -164,7 +168,7 @@ def project(source, entry, author):
         context, _ = Context.objects.get_or_create(name=TEAM_BOARD_CONTEXT, defaults={
             'title': 'TC board', 'timestamp_created': stamp, 'timestamp_modified': stamp})
         row, created = Entry.objects.update_or_create(pk=pk, defaults=dict(
-            timestamp_created=stamp, timestamp_modified=stamp, data=data, content=content,
+            timestamp_created=created_at, timestamp_modified=stamp, data=data, content=content,
             context=context, kind='memory', is_dirty=0, deleted_at=None))
         if created:
             Tag.objects.create(tag_name=TAG, entry=row)

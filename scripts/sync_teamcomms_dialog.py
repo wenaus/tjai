@@ -62,14 +62,24 @@ def read_page(args, cursor):
     return page
 
 
-def read_identities(args):
+def read_identities(args, *, viewer=None):
     rows, offset = [], 0
     while True:
         page = call(args, 'list_participants', {'limit': 200, 'offset': offset})
         rows.extend(page['participants'])
         following = page['next_offset']
         if following is None:
-            return directory_identities(rows)
+            identities = directory_identities(rows)
+            if viewer is not None:
+                for row in rows:
+                    if (row.get('active') and row['kind'] == 'human'
+                            and row['participant_id'] == viewer['local_person_id']):
+                        viewer['board_access'] = {'id': row['participant_id'], 'role': row['role'], 'at': time.time()}
+                        break
+                else:
+                    viewer.pop('board_access', None)
+                save_state(viewer)
+            return identities
         if type(following) is not int or following <= offset:
             raise ValueError('TeamComms directory cursor did not advance')
         offset = following
@@ -129,7 +139,7 @@ def sync_transcripts(args, source, state):
     return added, state
 
 
-def sync_board(args, source):
+def sync_board(args, source, state):
     """Read tagged team entries with the same identity as the dialog import."""
     from tjai_app.models import Entry
     from tjai_app.scroll_boards import TAG, TC, TC_URL, board_filter, project
@@ -140,14 +150,14 @@ def sync_board(args, source):
     seen, offset, identities = set(), 0, None
     while True:
         page = call(args, 'search_entries', {'tag': TAG, 'status': 'active', 'limit': 100, 'offset': offset})
+        if identities is None and page['entries']:
+            identities = read_identities(args, viewer=state)
         for summary in page['entries']:
             key = summary['entry_id']
             seen.add(key)
             if summary['revision'] == revisions.get(key):
                 continue
             record = call(args, 'get_entry', {'entry_id': key, 'max_content_length': 40000})
-            if identities is None:
-                identities = read_identities(args)
             author = identities.get(record['author_id'], {}).get('participant_name', 'TeamComms')
             if record['revision'] == summary['revision']:
                 project(source, dict(record, modified_at=summary['modified_at']), author)
@@ -201,7 +211,7 @@ def sync(args):
             break
     transcript_added, state = sync_transcripts(args, source, state)
     try:
-        sync_board(args, source)
+        sync_board(args, source, state)
     except Exception as exc:
         print('Team board refresh failed:', type(exc).__name__, file=sys.stderr)
     print(json.dumps({'added': added, 'messages': state['messages'], 'complete': state['complete'],

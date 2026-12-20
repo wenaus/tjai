@@ -150,6 +150,10 @@ def check():
     assert people == feed(q='absent')['sessions']['_teamcomms']['people']
     assert people == feed(session='ops')['sessions']['_teamcomms']['people']
     from tjai_app.scroll_boards import project, TC_URL
+    from tjai_app.dialog_people import SYNC_KEY
+    from tjai_app.models import SysConfig
+    import json
+    import time
     from tjai_app.models import Entry
     assert b'name="scroll-board"' in html and b'data-csrf=""' not in html
     def save(**fields):
@@ -181,6 +185,14 @@ def check():
     record['state']['content'] += '\n\n<!-- scroll-ref:' + ref + ' -->'
     projected = project(TC_URL, record, 'Jane')
     tc_note = feed(session='_tcboard')['turns'][0]
+    assert tc_note['boardUrl'] == TC_URL + '/entries/' + record['entry_id'] + '?board=tc'
+    assert not tc_note['canDelete']
+    access = {'id':owner, 'role':'admin', 'at':time.time()}
+    SysConfig.objects.create(key=SYNC_KEY, value=json.dumps(
+        {'local_person_id':owner, 'board_access':access}), timestamp_modified=time.time())
+    assert not feed(session='_tcboard')['turns'][0]['canDelete']
+    get_user_model().objects.filter(username='reader').update(is_superuser=True)
+    assert feed(session='_tcboard')['turns'][0]['canDelete']
     assert tc_note['origin'] == head and tc_note['text'] == 'Shared item'
     assert {'id':projected, 'board':'_tcboard'} in next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)['boardLinks']
     assert feed(session='_tcboard')['turns'][0]['speaker'] == 'Jane'

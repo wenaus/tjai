@@ -41,7 +41,7 @@ AI_HI = Q(context_id=TEAMCOMMS_DIALOG_CONTEXT, data__dialog_projection='teamcomm
 def page(request):
     nonce = secrets.token_urlsafe(24)
     context = {'current_page': 'scroll', 'menu_nonce': nonce,
-               'board_write': reverse('scroll_board'), 'team_board': TC_URL + '/entries'}
+               'board_write': reverse('scroll_board'), 'team_board': TC_URL + '/entries?board=tc&new=1'}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
         title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context, request=request),
@@ -106,7 +106,7 @@ def _memory_jobs(minute):
     return tuple(sid for sid in jobs if sid)
 
 
-def _feed(params, user_id=None):
+def _feed(params, user_id=None, *, personal_admin=False):
     selected, q = scroll.filters(params)
     base = dialog_rows()
     # Leave earlier links and paging cursors usable even if they name a greeting.
@@ -173,12 +173,17 @@ def _feed(params, user_id=None):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
         key = identify(native, host, client, context)
         choices[key].setdefault('latest', stamp)
-    local = sync_state().get('local_person_id')
+    state = sync_state()
+    local = state.get('local_person_id')
+    # The connector belongs to the personal site's operator, never to guest logins.
+    access = state.get('board_access') or {}
+    if not personal_admin or access.get('id') != local or access.get('at', 0) < time.time() - 300:
+        access = {}
     turns = []
     for row in batch:
         data = row.data or {}
         if data.get('scroll_board') in BOARDS:
-            turns.append(board_turn(row, user_id))
+            turns.append(board_turn(row, user_id, access))
             continue
         who = dialog_attribution(data, local)
         speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
@@ -229,6 +234,6 @@ def _feed(params, user_id=None):
 @require_safe
 def feed(request):
     try:
-        return JsonResponse(_feed(request.GET, request.user.pk))
+        return JsonResponse(_feed(request.GET, request.user.pk, personal_admin=request.user.is_superuser))
     except ValueError:
         return JsonResponse({'error': 'Invalid selection or turn unavailable'}, status=400)
