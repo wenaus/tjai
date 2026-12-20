@@ -41,11 +41,14 @@ def check():
         LLMSession.objects.create(id=str(uuid.uuid4()), native_id=str(i), host='test',
             client='claude' if i == 1 else 'codex',
             name='analysis' if i < 2 else 'ops', last_seen=timezone.now())
+    labels = {51: dict(model='example-a', reasoning_effort='high'),
+              52: dict(model='example-b', reasoning_effort='xhigh'),
+              54: dict(model='example-c')}
     for i in range(100):
         dialog.record_dialog(dict(hostname='test', client='claude-code' if i % 3 == 1 else 'codex',
             session_id=str(i % 3),
             role='assistant', phase='commentary' if i == 51 else 'final', content=f'Example {i}',
-            source_id=str(i), timestamp=f'2026-12-17T12:{i//2:02d}:00Z'))
+            source_id=str(i), timestamp=f'2026-12-17T12:{i//2:02d}:00Z', **labels.get(i, {})))
 
     dialog.record_dialog(dict(hostname='test', client='codex', session_id='0',
         role='assistant', content_type='thinking', content='Excluded record', source_id='100'))
@@ -63,7 +66,8 @@ def check():
     all_rows = older['turns'] + recent['turns']
     assert len({r['id'] for r in all_rows}) == len(all_rows) == 67
     assert all(r['session'] == 'analysis' for r in all_rows)
-    assert {r['speaker'] for r in all_rows} == {'Claude', 'Codex'}
+    assert {r['speaker'] for r in all_rows} == {
+        'Claude', 'Codex', 'example-a · high', 'example-b · xhigh', 'example-c'}
     latest = recent['turns'][-1]['time']
     assert older['sessions']['analysis']['latest'] == latest
     assert feed(q='Example 51')['sessions']['analysis']['latest'] == latest

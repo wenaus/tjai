@@ -100,7 +100,11 @@ def _feed(params):
         who = dialog_attribution(data, local)
         speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
         if who['source'] == 'Dialog' and data.get('role') == 'assistant':
-            speaker = {'codex': 'Codex', 'claude-code': 'Claude', 'claude': 'Claude'}.get(speaker, speaker)
+            # Model and effort can change within one session.
+            client = {'codex': 'Codex', 'claude-code': 'Claude', 'claude': 'Claude'}.get(speaker, speaker)
+            speaker = data.get('model') or client
+            if data.get('reasoning_effort'):
+                speaker = f"{speaker} · {data['reasoning_effort']}"
         sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'))
         ref = data.get('entry_id') or row.pk
         author = data.get('author_identity') or data.get('peer_sender') or {}

@@ -25,6 +25,8 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 one or more session names to follow their conversations across restarts.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
+Assistant turns show the model and effort recorded for that turn. When
+the model is missing, the speaker label uses the client name.
 **Distilled** folds AI peer messages and recognizes some short progress
 updates by their wording. Codex records answers during work as well as
 progress updates under `commentary`. That phase alone never hides a reply.
