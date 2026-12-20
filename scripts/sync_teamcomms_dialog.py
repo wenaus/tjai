@@ -149,7 +149,8 @@ def sync_board(args, source):
             if identities is None:
                 identities = read_identities(args)
             author = identities.get(record['author_id'], {}).get('participant_name', 'TeamComms')
-            project(source, record, author)
+            if record['revision'] == summary['revision']:
+                project(source, dict(record, modified_at=summary['modified_at']), author)
         following = page['next_offset']
         if following is None:
             break

@@ -169,6 +169,12 @@ def check():
                   state=dict(tags=['scroll-board'], status='active', content='Shared item'))
     projected = project(TC_URL, record, 'Jane')
     assert feed(session='_tcboard')['turns'][0]['speaker'] == 'Jane'
+    edited = dict(record, revision=2, modified_at=(timezone.now()+timedelta(seconds=1)).isoformat(),
+                  state=dict(record['state'], content='Edited in TC'))
+    assert project(TC_URL, edited, 'Jane') == projected
+    mixed = feed(session=['analysis', '_tcboard'], turn=projected)['turns']
+    assert mixed[-1]['text'] == 'Edited in TC' and len(mixed) == 31
+    assert feed(session=['analysis', '_tcboard'], before=projected)['turns'][-1]['session'] == 'analysis'
     assert save(id=projected, text='Wrong destination').status_code == 404
     client.force_login(get_user_model().objects.create_user('other'))
     assert not feed(session='_myboard')['turns'] and not feed(q='bravo', days=0)['turns']

@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
-from .models import Entry, Tag
+from .models import Context, Entry, Tag
 
 MY = '_myboard'
 TC = '_tcboard'
@@ -92,14 +92,19 @@ def project(source, entry, author):
     state = entry['state']
     if TAG not in state['tags'] or state['status'] != 'active' or entry.get('next_content_offset') is not None:
         raise ValueError('Invalid board item')
-    stamp = datetime.fromisoformat(entry['created_at']).timestamp()
+    stamp = datetime.fromisoformat(entry.get('modified_at') or entry['created_at']).timestamp()
     pk = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{source}/entries/{identity}'))
     data = dict(scroll_board=TC, tc_entry=identity, tc_revision=entry['revision'], board_author=author)
-    content = '\n\n'.join(filter(None, [state.get('title'), state['content']]))
+    title = state.get('title') or ''
+    content = state['content']
+    if title and not content.startswith(title):
+        content = title + '\n\n' + content
     with transaction.atomic():
+        context, _ = Context.objects.get_or_create(name='co-teamcomms-board', defaults={
+            'title': 'TC board', 'timestamp_created': stamp, 'timestamp_modified': stamp})
         row, created = Entry.objects.update_or_create(pk=pk, defaults=dict(
             timestamp_created=stamp, timestamp_modified=stamp, data=data, content=content,
-            kind='memory', is_dirty=0, deleted_at=None))
+            context=context, kind='memory', is_dirty=0, deleted_at=None))
         if created:
             Tag.objects.create(tag_name=TAG, entry=row)
     return pk

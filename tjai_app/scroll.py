@@ -111,7 +111,7 @@ def _feed(params, user_id=None):
     # Leave earlier links and paging cursors usable even if they name a greeting.
     cursor = params.get('turn') or params.get('before') or params.get('after')
     minute = int(time.monotonic() // 60)
-    generated = Q(data__session_id__in=_memory_jobs(minute))
+    generated = Q(data__session_id__isnull=False, data__session_id__in=_memory_jobs(minute))
     if params.get('turn') and base.filter(generated, pk=params['turn']).exists():
         generated = Q(pk__in=[])
     hidden = AI_HI | generated
@@ -126,6 +126,7 @@ def _feed(params, user_id=None):
         match = Q(data__session_id__in=list(ids))
         if '_other' in keys:
             match |= Q(data__session_id='') | Q(data__session_id=None) | Q(data__session_id__isnull=True)
+        match &= ~Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)
         if TEAMCOMMS in keys:
             match |= Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)
         return match
@@ -134,15 +135,22 @@ def _feed(params, user_id=None):
     boards = [key for key in selected if key in BOARDS]
     if streams:
         rows = rows.filter(session_filter(streams))
+    additional = None
     if boards or (q and not selected):
         notes = Entry.objects.filter(board_filter(boards or BOARDS, user_id)).only(
             'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
-        rows = (rows | notes) if streams or not selected else notes
+        if streams or not selected:
+            additional = notes
+        else:
+            rows = notes
     if q:
-        rows = rows.filter(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
+        match = Q(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
         if since := scroll.search_since(params):
-            rows = rows.filter(timestamp_created__gte=since.timestamp())
-    batch, before, after = scroll.window(rows, params, timestamp='timestamp_created')
+            match &= Q(timestamp_created__gte=since.timestamp())
+        rows = rows.filter(match)
+        if additional is not None:
+            additional = additional.filter(match)
+    batch, before, after = scroll.window(rows, params, timestamp='timestamp_created', additional=additional)
     choices = {}
 
     def identify(native, host, client, context):
