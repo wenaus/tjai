@@ -138,6 +138,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
     boards = [key for key in selected if key in BOARDS]
     if streams:
         rows = rows.filter(session_filter(streams))
+    # Scope the topic list to whole sessions, before search, topic and paging.
+    topic_rows = rows if streams else (base.none() if boards else None)
     additional = None
     subject = params.get('topic')
     if subject:
@@ -238,7 +240,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
         highlight(user_id, choices, turns)
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
     if personal_admin:
-        result['topics'] = scroll_topics.describe(turns, subject)
+        result['topics'] = scroll_topics.describe(turns, subject, topic_rows)
     return result
 
 

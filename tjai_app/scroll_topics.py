@@ -42,30 +42,43 @@ def selected_rows(rows, topic):
     return rows.filter(pk__in=visible().filter(topic=topic).values('turn'))
 
 
-def describe(turns, selected):
+def describe(turns, selected, session_rows=None):
     items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0)
              for t in Topic.objects.filter(discarded=False)}
-    for row in visible().values('topic_id').annotate(latest=Max('stamp'), count=Count('pk')):
+    matches = visible()
+    if session_rows is not None:
+        matches = matches.filter(turn__in=session_rows.order_by().values('pk'))
+    for row in matches.values('topic_id').annotate(latest=Max('stamp'), count=Count('pk')):
         if item := items.get(row['topic_id']):
-            item.update(latest=max(item['latest'] if not item['auto'] else 0, row['latest']),
-                        count=row['count'])
+            latest = row['latest']
+            if session_rows is None and not item['auto']:
+                latest = max(latest, item['latest'])
+            item.update(latest=latest, count=row['count'])
     by_id = {turn['id']: turn for turn in turns}
     for link in visible().filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
         by_id[link.turn].setdefault('subjects', []).append(dict(
             id=str(link.topic_id), explicit=bool(link.accepted) or link.reason == 'Registered artifact', reason=link.reason))
-    result = dict(items=sorted(items.values(), key=lambda t: -t['latest']))
+    ordered = sorted(items.values(), key=lambda t: -t['latest'])
+    result = dict(items=ordered)
+    if session_rows is not None:
+        # Assignment and merge must still be able to introduce an existing topic.
+        result['catalogue'] = [dict(id=t['id'], name=t['name']) for t in ordered]
+        result['items'] = [t for t in ordered if t['count']]
     if selected:
         from .dialog_artifacts import products
         from .scroll import _sessions
-        result['artifacts'] = products(selected)
         sessions, links = set(), {}
         names = _sessions(int(time.monotonic() // 60))[0]
         entries = selected_rows(sources(), selected)
+        if session_rows is not None:
+            entries = entries.filter(pk__in=session_rows.order_by().values('pk'))
         fields = ('pk', 'timestamp_created', 'data__session_id', 'data__hostname', 'data__client')
         rows = list(entries.order_by('-timestamp_created').values_list(*fields))
         for _, _, native, host, client in rows:
             sessions.add(names.get((native, host, client)) or (host, native))
-        refs = visible().filter(topic=selected, turn__in=[r[0] for r in rows]).exclude(artifacts={})
+        turn_ids = {r[0] for r in rows}
+        result['artifacts'] = [ref for ref in products(selected) if ref['turn'] in turn_ids]
+        refs = matches.filter(topic=selected, turn__in=turn_ids).exclude(artifacts={})
         for raw in refs.order_by('-stamp').values_list('artifacts', flat=True):
             for url, title in raw.items():
                 links.setdefault(url, title)

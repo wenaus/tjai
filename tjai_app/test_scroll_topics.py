@@ -52,6 +52,31 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_session_topics(self):
+        feed = reverse('scroll_feed')
+        shared = change(dict(action='create', name='Common', turn=self.ids[0]))
+        change(dict(action='assign', id=shared, turn=self.ids[-1]))
+        other = change(dict(action='create', name='Remote', turn=self.ids[-2]))
+        change(dict(action='create', name='Rejected', turn=self.ids[1]))
+        rejected = str(DialogTopic.objects.get(name='Rejected').pk)
+        change(dict(action='remove', id=rejected, turn=self.ids[1]))
+        register([dict(url='https://example.org/guide', title='Relay design',
+                       topics=[shared], turn_id=self.ids[0])])
+        # A search with no hits must still offer the topics of this session.
+        left = self.client.get(feed, {'session':'left', 'q':'unrelated'}).json()['topics']
+        self.assertEqual([(t['id'], t['count']) for t in left['items']], [(shared, 1)])
+        self.assertIn(other, {t['id'] for t in left['catalogue']})
+        right = self.client.get(feed, {'session':'right', 'topic':shared}).json()['topics']
+        self.assertEqual({t['id'] for t in right['items']}, {shared, other})
+        self.assertEqual(right['stats']['count'], 1)
+        self.assertEqual(right['artifacts'], [])
+        self.assertEqual(right['links'], {})
+        both = self.client.get(feed, {'session':['left', 'right']}).json()['topics']
+        self.assertEqual({t['id']:t['count'] for t in both['items']}, {shared:2, other:1})
+        self.assertEqual(both['items'][0]['latest'], right['items'][0]['latest'])
+        self.assertGreater(right['items'][0]['latest'], left['items'][0]['latest'])
+        self.assertNotIn('catalogue', self.client.get(feed).json()['topics'])
+
     def test_private_history(self):
         self.assertGreater(observe(7, {}, True)['new_topics'], 0)
         self.assertFalse(DialogTopic.objects.exists())

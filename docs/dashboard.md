@@ -365,3 +365,10 @@ references across the topic. The return arrow beside each one opens the
 source exchange. All links shows the uncurated link inventory instead.
 Click the active control again to collapse the references. See
 [Curating references in personal Scroll](mcp.md#curating-references-in-personal-scroll).
+
+Selecting a session limits the Topics row to subjects discussed in that
+session, including earlier runs under the same name. With several sessions
+selected, the row covers their combined history. All in the Topics row expands
+that list, while All in Sessions restores the full catalogue. A topic opens
+its history across sessions. To narrow that history and its references,
+select a session while the topic is open.
