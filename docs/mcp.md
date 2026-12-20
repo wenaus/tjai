@@ -57,10 +57,10 @@ Tools are registered in `tjai_app/mcp.py`:
 - Read: `get_server_instructions`, `get_calendar`, `get_profile`,
   `get_ai_guidance`, `list_contexts`, `get_todos`, `get_todo_bangs`, `get_pokes`,
   `get_memories`,
-  `get_dialog`, `get_logs`, `get_capcom`, `get_bookmarks`, `search_entries`,
+  `get_dialog`, `list_dialog_topics`, `get_logs`, `get_capcom`, `get_bookmarks`, `search_entries`,
   `get_named_entries`, `get_entry`, `get_entry_by_entry_id`, `get_goal`,
   `get_relations`, `get_relation_graph`, `get_entry_versions`
-- Write: `record_dialog`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
+- Write: `record_dialog`, `register_dialog_artifacts`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
   `replace_entry_content`, `replace_text_in_entry`, `inflight_item`, `save_poke`, `poke_action`,
   `replace_section_in_entry`, `append_entry_content`, `copy_calendar_entry`,
   `change_entry_kind`, `delete_entry`, `create_goal`, `create_relation`,
@@ -463,3 +463,22 @@ for exactly this reason — log reads kept dropping to `execute_sql` against the
 
 Install and registration are in
 [configuration.md → Database MCP](configuration.md#database-mcp-read-only-sql-access).
+
+### Curating references in personal Scroll
+
+Use `list_dialog_topics()` to find topic names and IDs. Supply a topic to
+inspect its references. When you have produced something worth returning to,
+use `register_dialog_artifacts` as you compose the answer. Name the product,
+decision or question in a title that makes sense without the surrounding
+chat. Skip navigation, progress reports and incidental citations.
+
+Pass your TJAI session UUID in `session_id` so the server can link to the
+prompt before your answer has been recorded. Each object in `items` gives
+the exact HTTP(S) `url`, a descriptive `title`, and a `topics` list of names
+or IDs. For a past exchange, supply its recorded `turn_id` on that item.
+A cited assistant turn must contain the URL. Deliberately create missing
+topics with `create_topics=true`. Never register credentials or signed URLs.
+
+The tool saves up to 30 items atomically. Repeating a topic and destination
+updates the title and source in place. A reader's rejected turn cannot be
+reinstated by this tool. The operation is local to the personal site.

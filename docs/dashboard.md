@@ -356,3 +356,12 @@ Endpoint implementations are in `tjai_app/views.py`; routes are in `tjai_project
 - `tjai_app/static/tjai/tjai-utils.js` — shared escape, linkify, toast, and clipboard helpers.
 - `tjai_app/views.py` — `dashboard` (renders the template) and the `dashboard_*` / `api_*` endpoints.
 - `tjai_project/urls.py` — route table.
+
+### Topic references
+
+The last pinned line in a selected topic contains its title, Edit and Clear,
+history span, turn and session counts. Artifacts shows deliberately titled
+references across the topic. The return arrow beside each one opens the
+source exchange. All links shows the uncurated link inventory instead.
+Click the active control again to collapse the references. See
+[Curating references in personal Scroll](mcp.md#curating-references-in-personal-scroll).

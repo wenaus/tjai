@@ -471,3 +471,15 @@ class DialogAssociation(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['turn', 'topic'], name='unique_turn_topic')]
+
+
+class DialogArtifact(models.Model):
+    """One deliberately named product per topic and destination."""
+    topic = models.ForeignKey(DialogTopic, on_delete=models.CASCADE, related_name='products')
+    turn = models.CharField(max_length=36)
+    url = models.URLField(max_length=2048)
+    title = models.CharField(max_length=180)
+    updated = models.FloatField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['topic', 'url'], name='unique_topic_destination')]

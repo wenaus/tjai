@@ -16,6 +16,8 @@ Available tools:
     get_bookmarks     - Get saved bookmark entries (URLs)
     record_dialog     - Record one visible user or assistant turn with retry identity
     get_dialog        - Get recorded human-AI dialog turns for a host/time range
+    list_dialog_topics - List personal topics and a topic's curated artifacts
+    register_dialog_artifacts - Title and associate deliberate references with dialog topics
     get_logs          - Read application log (AppLog) rows — agent/script/server logs
     get_capcom        - Read the curated cross-system Capcom notice feed
     search_entries    - Search/list entries with optional full-text query and filters
@@ -797,6 +799,36 @@ async def get_dialog(
         limit=limit, offset=offset, max_content_length=max_content_length,
     )
     return _json_text(result)
+
+
+@mcp.tool()
+async def list_dialog_topics(topic: str = None) -> str:
+    """List private Scroll topics. Pass one topic name or ID for its curated artifacts and source turn IDs."""
+    from .dialog_artifacts import catalogue
+    try:
+        return _json_text(await sync_to_async(catalogue)(topic))
+    except ValueError as error:
+        return _json_text({'error': str(error)})
+
+
+@mcp.tool()
+async def register_dialog_artifacts(items: list[dict], session_id: str = None,
+                                    create_topics: bool = False) -> dict:
+    """Curate products and important references in private Scroll during a conversation.
+
+    Each item has url (HTTP/S), title (a specific description, up to 180 characters),
+    topics (list of names or IDs from list_dialog_topics), and optionally turn_id.
+    Before answering, pass your TJAI session UUID as session_id to use its latest
+    user prompt. For past dialog set turn_id to the exact recorded turn on each item.
+    A cited assistant reply must contain that URL. Re-registering a destination in
+    a topic revises its title and source. Set create_topics only for intentional
+    new names. Up to 30 items, saved together. Never include secrets or signed links.
+    """
+    from .dialog_artifacts import register
+    try:
+        return await sync_to_async(register)(items, session_id, create_topics)
+    except ValueError as error:
+        return {'error': str(error)}
 
 
 @mcp.tool()

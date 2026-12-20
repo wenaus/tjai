@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from .dialog_artifacts import catalogue, register
 from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
 from .models import Context, DialogTopic, Entry, Tag
 from .scroll_topics import change, observe
@@ -42,15 +43,32 @@ class TopicTest(TestCase):
         history = self.client.get(feed, {'topic':key}).json()
         self.assertEqual(len(history['turns']), 60)
         self.assertEqual({t['session'] for t in history['turns']}, {'left', 'right'})
-        self.assertEqual(history['topics']['artifacts'], {'https://example.org/guide':'Reference'})
+        self.assertEqual(history['topics']['artifacts'], [])
+        self.assertEqual(history['topics']['links'], {'https://example.org/guide':'Reference'})
+        self.assertEqual(history['topics']['stats']['sessions'], 2)
+        item = dict(url='https://example.org/guide', title='Telemetry guide', topics=[key], turn_id=self.ids[0])
+        register([item])
+        register([dict(item, title='Bandwidth limits for lunar telemetry')])
+        history = self.client.get(feed, {'topic':key}).json()['topics']
+        self.assertEqual(history['artifacts'], [dict(url=item['url'], title='Bandwidth limits for lunar telemetry',
+                                                     turn=self.ids[0])])
+        with self.assertRaises(ValueError):
+            register([dict(item, url='javascript:alert(1)')])
+        with self.assertRaises(ValueError):
+            register([dict(item, turn_id=self.ids[1])])
         change(dict(action='rename', id=key, name='Operations'))
         change(dict(action='remove', id=key, turn=self.ids[0]))
+        self.assertEqual(catalogue(key)['artifacts'], [])
+        with self.assertRaises(ValueError):
+            register([item])
         other = change(dict(action='create', name='Measurements', turn=self.ids[-1]))
         observe(7, {}, False)
         self.assertFalse(subject.links.get(turn=self.ids[0]).accepted)
         self.assertGreater(DialogTopic.objects.get(pk=other).links.count(), 1)
+        register([dict(item, topics=[other], turn_id=self.ids[-1])])
         change(dict(action='merge', id=other, target=key))
         self.assertTrue(subject.links.get(turn=self.ids[-1]).accepted)
+        self.assertEqual(catalogue(key)['artifacts'][0]['turn'], self.ids[-1])
         self.client.force_login(get_user_model().objects.create_user('guest'))
         self.assertNotIn('topics', self.client.get(feed).json())
         self.assertEqual(self.client.get(feed, {'topic':key}).status_code, 400)

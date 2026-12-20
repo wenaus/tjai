@@ -52,17 +52,27 @@ def describe(turns, selected):
     by_id = {turn['id']: turn for turn in turns}
     for link in visible().filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
         by_id[link.turn].setdefault('subjects', []).append(dict(
-            id=str(link.topic_id), explicit=bool(link.accepted), reason=link.reason))
-    artifacts = {}
+            id=str(link.topic_id), explicit=bool(link.accepted) or link.reason == 'Registered artifact', reason=link.reason))
+    result = dict(items=sorted(items.values(), key=lambda t: -t['latest']))
     if selected:
-        # Check continued membership in the authorized population, including
-        # for products on pages of history not loaded into the browser.
-        refs = visible().filter(topic=selected).exclude(artifacts={}).order_by('-stamp')
-        refs = refs.filter(turn__in=sources().values('pk'))
-        for links in refs.values_list('artifacts', flat=True):
-            for url, title in links.items():
-                artifacts.setdefault(url, title)
-    return dict(items=sorted(items.values(), key=lambda t: -t['latest']), artifacts=artifacts)
+        from .dialog_artifacts import products
+        from .scroll import _sessions
+        result['artifacts'] = products(selected)
+        sessions, links = set(), {}
+        names = _sessions(int(time.monotonic() // 60))[0]
+        entries = selected_rows(sources(), selected)
+        fields = ('pk', 'timestamp_created', 'data__session_id', 'data__hostname', 'data__client')
+        rows = list(entries.order_by('-timestamp_created').values_list(*fields))
+        for _, _, native, host, client in rows:
+            sessions.add(names.get((native, host, client)) or (host, native))
+        refs = visible().filter(topic=selected, turn__in=[r[0] for r in rows]).exclude(artifacts={})
+        for raw in refs.order_by('-stamp').values_list('artifacts', flat=True):
+            for url, title in raw.items():
+                links.setdefault(url, title)
+        result['links'] = links
+        result['stats'] = dict(count=len(rows), sessions=len(sessions),
+                               first=rows[-1][1] if rows else None, last=rows[0][1] if rows else None)
+    return result
 
 
 def checked_name(value):
@@ -95,6 +105,14 @@ def merge(source, target):
             prior.accepted, prior.reason = link.accepted, link.reason
             prior.save(update_fields=['accepted', 'reason'])
     source.links.exclude(turn__in=existing).update(topic=target)
+    # A hidden reference at the destination must not mask a visible one.
+    # Preserve the original records of the retired topic.
+    allowed = visible().filter(topic=target, turn__in=sources().values('pk')).values('turn')
+    live_urls = set(target.products.filter(turn__in=allowed).values_list('url', flat=True))
+    for ref in source.products.filter(turn__in=allowed):
+        if ref.url not in live_urls:
+            target.products.update_or_create(url=ref.url, defaults={
+                'title': ref.title, 'turn': ref.turn, 'updated': ref.updated})
     source.discarded = True
     source.save(update_fields=['discarded'])
 
