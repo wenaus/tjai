@@ -27,7 +27,7 @@ The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
 **Distilled** folds routine updates, including new Codex progress messages.
 Older recordings lack the progress flag, so only some short updates are
-recognized. Expand a group or choose **All** to read the original turns.
+recognized. Expand a group or turn **Distilled** off to read the original turns.
 Previews and expanded turns use the TeamComms Entries Markdown renderer.
 Click a link to open it or the surrounding text to expand or collapse a turn.
 **Links in dialog** collects URLs automatically from the loaded turns outside
@@ -38,14 +38,19 @@ Search uses the dialog full-text index across the selected sessions.
 **Context** shows the surrounding turns, **Entry** opens the TJAI record
 and **Copy link** copies a URL to the turn in context. **Live** returns to the
 latest turns. Scrolling up pauses automatic scrolling. Returning to the
-bottom of the list resumes it. Approaching either
-end loads more turns automatically and keeps the current turn in place.
+bottom of the list resumes it. Approaching either end loads more turns
+automatically and keeps the current turn in place.
+
+**Back** and **Forward** follow browser history. To resume reading after a
+visit to **Live**, choose **Back**. Save the page URL to return to the same
+turn and offset, including the search, session selection, display settings
+and expanded turns and groups. A live URL opens at the latest turns.
 
 The TeamComms browser reads the login-protected TJAI feed at `/scroll/feed`.
 Dialog stays in TJAI. The feed uses Dialog's deduplication, omits internal
 thinking records and orders by turn time with the entry ID as a tiebreaker.
 Migration 0036 builds indexes for that order across all sessions and within
-a session. The browser remembers session and display preferences locally.
+a session.
 
 ## Layout
 

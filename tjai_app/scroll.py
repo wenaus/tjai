@@ -1,11 +1,13 @@
 """Personal dialog source for the TeamComms scroll. Reads only the TJAI database."""
 from functools import lru_cache
+import secrets
 import time
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.postgres.search import SearchQuery
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
@@ -22,11 +24,16 @@ from .services import fts_normalize
 @never_cache
 @require_safe
 def page(request):
+    nonce = secrets.token_urlsafe(24)
+    context = {'current_page': 'scroll', 'menu_nonce': nonce}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
-        home=reverse('dashboard') + '?view=dialog', title='TJAI'))
+        title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context),
+        navigation_html=render_to_string('tjai_app/_menu.html', context, request=request)))
     response['Referrer-Policy'] = 'same-origin'
-    response['Content-Security-Policy'] = "default-src 'self'; object-src 'none'; base-uri 'none'"
+    response['Content-Security-Policy'] = (
+        f"default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'nonce-{nonce}'; "
+        "style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'")
     return response
 
 

@@ -28,7 +28,12 @@ def check():
     client = Client()
     assert client.get('/scroll/feed').status_code == 302
     client.force_login(get_user_model().objects.create_user('reader'))
-    html = client.get('/scroll/').content
+    response = client.get('/scroll/')
+    html = response.content
+    assert b'id="top-menu"' in html and b'aria-current="page">Scroll' in html
+    assert b'/tjai/static/tjai/menu.css' in html
+    nonce = response['Content-Security-Policy'].split("'nonce-")[1].split("'")[0]
+    assert f'<script nonce="{nonce}">'.encode() in html
     assert b'/tjai/scroll/feed' in html and b'/tjai/scroll/assets/scroll.js' in html
     assert client.get('/scroll/assets/scroll.js').status_code == 200
 
