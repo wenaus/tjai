@@ -40,7 +40,7 @@ def check():
 
     for i in range(3):
         LLMSession.objects.create(id=str(uuid.uuid4()), native_id=str(i), host='test',
-            client='claude' if i == 1 else 'codex',
+            client='claude' if i == 1 else 'codex', resources=['session:agent'] if i == 2 else [],
             name='analysis' if i < 2 else 'ops', last_seen=timezone.now())
     labels = {51: dict(model='example-a', reasoning_effort='high'),
               52: dict(model='example-b', reasoning_effort='xhigh'),
@@ -62,6 +62,7 @@ def check():
 
     recent = feed(session='analysis')
     assert set(recent['sessions']) == {'analysis', 'ops'}
+    assert recent['sessions']['ops']['kind'] == 'agent' and 'kind' not in recent['sessions']['analysis']
     assert recent['before'] and len(recent['turns']) == 60
     head = recent['turns'][0]['id']
     older = feed(session='analysis', before=head)

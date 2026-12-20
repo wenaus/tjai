@@ -23,6 +23,8 @@ from .teamcomms_dialog import person
 
 
 TEAMCOMMS = '_teamcomms'
+# Known unattended launchers predate the session:agent resource marker.
+AGENT_SESSIONS = {'swf-watch', 'epicprod-nightly', 'epicprod-alarms', 'prod-notify'}
 # The automatic enrollment notice in teamcomms.connectors.receiver. A normal
 # greeting, a quoted notice or a message about AI Hi stays in the conversation.
 AI_HI = Q(context_id=TEAMCOMMS_DIALOG_CONTEXT, data__dialog_projection='teamcomms',
@@ -59,14 +61,16 @@ def asset(request, name):
 @lru_cache(maxsize=1)
 def _sessions(minute):
     # Reusing a session name after a restart keeps the conversation together.
-    by_key, by_name = {}, {}
-    for native, host, client, name in LLMSession.objects.order_by('-last_seen').values_list(
-            'native_id', 'host', 'client', 'name'):
+    by_key, by_name, agents = {}, {}, set()
+    for native, host, client, name, resources in LLMSession.objects.order_by('-last_seen').values_list(
+            'native_id', 'host', 'client', 'name', 'resources'):
         if native and name:
+            if 'session:agent' in resources or (host == 'swf-testbed' and name in AGENT_SESSIONS):
+                agents.add(name)
             for spelling in client_spellings(client):
                 by_key.setdefault((native, host, spelling), name)
             by_name.setdefault(name, []).append(native)
-    return by_key, by_name
+    return by_key, by_name, agents
 
 
 def _recent_people(newest, local):
@@ -92,7 +96,7 @@ def _feed(params):
     cursor = params.get('turn') or params.get('before') or params.get('after')
     rows = base.exclude(AI_HI & ~Q(pk=cursor) if cursor else AI_HI).only(
         'id', 'context_id', 'data', 'content', 'timestamp_created')
-    names, groups = _sessions(int(time.monotonic() // 60))
+    names, groups, agents = _sessions(int(time.monotonic() // 60))
 
     def session_filter(keys):
         # The imported messages and shared transcript turns occupy their own
@@ -122,6 +126,8 @@ def _feed(params):
         key = name or native or '_other'
         label = name or (f"{client or 'Session'} {native[:6]}" if native else 'Other')
         choices.setdefault(key, {'name': label, 'host': host or ''})
+        if name in agents:
+            choices[key]['kind'] = 'agent'
         return key
 
     # Every live poll carries activity for other sessions too. Heartbeats do
