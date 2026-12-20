@@ -34,9 +34,11 @@ def check():
 
     for i in range(3):
         LLMSession.objects.create(id=str(uuid.uuid4()), native_id=str(i), host='test',
-            client='codex', name='analysis' if i < 2 else 'ops', last_seen=timezone.now())
+            client='claude' if i == 1 else 'codex',
+            name='analysis' if i < 2 else 'ops', last_seen=timezone.now())
     for i in range(100):
-        dialog.record_dialog(dict(hostname='test', client='codex', session_id=str(i % 3),
+        dialog.record_dialog(dict(hostname='test', client='claude-code' if i % 3 == 1 else 'codex',
+            session_id=str(i % 3),
             role='assistant', phase='commentary' if i == 51 else 'final', content=f'Example {i}',
             source_id=str(i), timestamp=f'2026-12-17T12:{i//2:02d}:00Z'))
 
@@ -49,6 +51,7 @@ def check():
         return r.json()
 
     recent = feed(session='analysis')
+    assert set(recent['sessions']) == {'analysis', 'ops'}
     assert recent['before'] and len(recent['turns']) == 60
     head = recent['turns'][0]['id']
     older = feed(session='analysis', before=head)

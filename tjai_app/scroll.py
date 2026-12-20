@@ -11,6 +11,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from teamcomms.ui import scroll
+from .comms_dialog import client_spellings
 from .comms_models import LLMSession
 from .dialog_people import dialog_attribution, dialog_population, sync_state
 from .models import Entry
@@ -45,7 +46,8 @@ def _sessions(minute):
     for native, host, client, name in LLMSession.objects.order_by('-last_seen').values_list(
             'native_id', 'host', 'client', 'name'):
         if native and name:
-            by_key.setdefault((native, host, client), name)
+            for spelling in client_spellings(client):
+                by_key.setdefault((native, host, spelling), name)
             by_name.setdefault(name, []).append(native)
     return by_key, by_name
 
