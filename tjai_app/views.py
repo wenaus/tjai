@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from collections import Counter
 from urllib.parse import quote
 
-from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_CONTEXTS, DIALOG_TAG
+from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_CONTEXTS, DIALOG_TAG, TEAM_BOARD_CONTEXT
 from .dialog_people import (apply_people_filters, dialog_attribution, dialog_options,
                             dialog_population, sync_state as dialog_sync_state,
                             expanded as dialog_expanded, coverage as dialog_coverage,
@@ -2439,7 +2439,7 @@ def dashboard_status(request):
 
     # Exclude dialog contexts from the default dashboard view.
     if not filter_context and not dialog_view:
-        for ctx in DIALOG_CONTEXTS:
+        for ctx in (*DIALOG_CONTEXTS, TEAM_BOARD_CONTEXT):
             if ctx not in exclude_contexts:
                 exclude_contexts.append(ctx)
 
@@ -2858,7 +2858,7 @@ def dashboard_search(request):
     # Mirror dashboard_status: exclude dialog contexts from search
     # results unless the user explicitly filters to that context.
     if not filter_context and not dialog_view:
-        for ctx in DIALOG_CONTEXTS:
+        for ctx in (*DIALOG_CONTEXTS, TEAM_BOARD_CONTEXT):
             if ctx not in exclude_contexts:
                 exclude_contexts.append(ctx)
     if exclude_contexts:

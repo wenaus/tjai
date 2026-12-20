@@ -12,6 +12,7 @@ from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
+from .dialog_context import TEAM_BOARD_CONTEXT
 from .models import Context, Entry, Tag
 
 MY = '_myboard'
@@ -100,7 +101,7 @@ def project(source, entry, author):
     if title and not content.startswith(title):
         content = title + '\n\n' + content
     with transaction.atomic():
-        context, _ = Context.objects.get_or_create(name='co-teamcomms-board', defaults={
+        context, _ = Context.objects.get_or_create(name=TEAM_BOARD_CONTEXT, defaults={
             'title': 'TC board', 'timestamp_created': stamp, 'timestamp_modified': stamp})
         row, created = Entry.objects.update_or_create(pk=pk, defaults=dict(
             timestamp_created=stamp, timestamp_modified=stamp, data=data, content=content,
