@@ -19,9 +19,15 @@ from .dialog_context import TEAMCOMMS_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution, dialog_population, sync_state
 from .models import Entry
 from .services import fts_normalize
+from .teamcomms_dialog import person
 
 
 TEAMCOMMS = '_teamcomms'
+# The automatic enrollment notice in teamcomms.connectors.receiver. A normal
+# greeting, a quoted notice or a message about AI Hi stays in the conversation.
+AI_HI = Q(context_id=TEAMCOMMS_DIALOG_CONTEXT, data__dialog_projection='teamcomms',
+          data__author_identity__participant_kind='ai', content__startswith='AI Hi — ',
+          content__endswith='Coordinating through TeamComms; no reply needed.')
 
 
 @login_required
@@ -63,11 +69,29 @@ def _sessions(minute):
     return by_key, by_name
 
 
+def _recent_people(newest, local):
+    """Last authored turn per person, independent of paging and search."""
+    recent = newest.filter(context_id=TEAMCOMMS_DIALOG_CONTEXT,
+                           timestamp_created__gte=time.time() - 7 * 86400)
+    people = {}
+    for author, stamp, turn in recent.values_list('data__author_identity', 'timestamp_created', 'pk'):
+        if not author:
+            continue
+        key, name = person(author)
+        if key not in people:
+            people[key] = dict(name='Torre' if key == local else name,
+                               via_ai=author.get('participant_kind') == 'ai', latest=stamp, turn=turn)
+    return list(people.values())
+
+
 def _feed(params):
     selected, q = scroll.filters(params)
     base = dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
         Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
-    rows = base.only('id', 'context_id', 'data', 'content', 'timestamp_created')
+    # Leave earlier links and paging cursors usable even if they name a greeting.
+    cursor = params.get('turn') or params.get('before') or params.get('after')
+    rows = base.exclude(AI_HI & ~Q(pk=cursor) if cursor else AI_HI).only(
+        'id', 'context_id', 'data', 'content', 'timestamp_created')
     names, groups = _sessions(int(time.monotonic() // 60))
 
     def session_filter(keys):
@@ -102,12 +126,13 @@ def _feed(params):
 
     # Every live poll carries activity for other sessions too. Heartbeats do
     # not count, and reading history must never reset the last turn time.
-    newest = base.order_by('-timestamp_created', '-id')
+    newest = base.exclude(AI_HI).order_by('-timestamp_created', '-id')
     for native, host, client, context, stamp in newest.values_list(
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
         key = identify(native, host, client, context)
         choices[key].setdefault('latest', stamp)
-    local = sync_state().get('local_person_id') if batch else None
+    show_people = TEAMCOMMS in selected or TEAMCOMMS in params.getlist('people')
+    local = sync_state().get('local_person_id') if batch or show_people else None
     turns = []
     for row in batch:
         data = row.data or {}
@@ -142,6 +167,8 @@ def _feed(params):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created').first()
         if last:
             choices[identify(*last[:4])]['latest'] = last[4]
+    if TEAMCOMMS in choices and show_people:
+        choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
     return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 
 

@@ -122,6 +122,27 @@ def check():
     mixed = feed(session=['analysis', '_teamcomms'])['turns']
     assert mixed[-2:] == [msg, shared] and len({r['id'] for r in mixed}) == len(mixed)
     assert feed(q='Calibration')['turns'] == [msg]
+    assert tc['sessions']['_teamcomms']['people'] == [
+        dict(name='Remote', via_ai=True, latest=shared['time'], turn=shared['id'])]
+    # Ignore automatic greetings for paging, recency and authorship. Do not count
+    # passive recipients or people whose only turn falls outside the week.
+    def publish(who, text, days=0):
+        record = dict(message, author_id=who['participant_id'], message_id=str(uuid.uuid4()),
+                      content=text, created_at=(timezone.now()-timedelta(days=days)).isoformat())
+        assert project_message(source, record, who, [])
+    publish(dict(recipient, participant_id=str(uuid.uuid4()), participant_name='Earlier'), 'Old turn', 8)
+    publish(recipient, 'Hi, can we run the calibration?', 2)
+    publish(dict(agent, participant_id=str(uuid.uuid4()), operator_id=owner, operator_name='Reader'),
+            'AI Hi — how should we record greetings?', 1)
+    publish(agent, 'AI Hi — remote (claude, model) on host. Working on: greetings. '
+                   'Coordinating through TeamComms; no reply needed.')
+    recent_tc = feed(session='_teamcomms')
+    assert len(recent_tc['turns']) == 5 and recent_tc['turns'][-1] == shared
+    assert recent_tc['sessions']['_teamcomms']['latest'] == shared['time']
+    assert not feed(session='_teamcomms', after=shared['id'])['turns']
+    people = feed(session='_teamcomms', q='Calibration')['sessions']['_teamcomms']['people']
+    assert [p['name'] for p in people] == ['Remote', 'Reader'] and people[1]['via_ai']
+    assert people == feed(q='absent', people='_teamcomms')['sessions']['_teamcomms']['people']
     connections.close_all()
     print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')
 
