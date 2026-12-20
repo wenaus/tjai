@@ -473,7 +473,8 @@ decision or question in a title that makes sense without the surrounding
 chat. Skip navigation, progress reports and incidental citations.
 
 Pass your TJAI session UUID in `session_id` so the server can link to the
-prompt before your answer has been recorded. Each object in `items` gives
+prompt before your answer has been recorded. If a peer message intervened,
+provide the exact source turn instead. Each object in `items` gives
 the exact HTTP(S) `url`, a descriptive `title`, and a `topics` list of names
 or IDs. For a past exchange, supply its recorded `turn_id` on that item.
 A cited assistant turn must contain the URL. Deliberately create missing

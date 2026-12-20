@@ -40,8 +40,12 @@ def prompt(session_id):
     session = LLMSession.objects.filter(pk=session_id).first()
     if not session or not session.native_id:
         raise ValueError('Supply your TJAI session UUID or the source turn_id.')
-    turn = sources().filter(data__hostname=session.host, data__session_id=session.native_id,
-                            data__role='user').order_by('-timestamp_created', '-id').first()
+    # A peer dispatch can start unrelated work hours after the user prompt.
+    turn = sources(boundaries=True).filter(
+        data__hostname=session.host, data__session_id=session.native_id,
+        data__role__in=['user', 'peer']).order_by('-timestamp_created', '-id').first()
+    if turn and turn.data['role'] == 'peer':
+        raise ValueError('A peer message followed the last user prompt. Supply an explicit turn_id.')
     if not turn:
         raise ValueError('No personal prompt recorded for that session. Supply a source turn_id.')
     return turn

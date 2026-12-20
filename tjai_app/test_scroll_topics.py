@@ -6,6 +6,9 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from django.utils import timezone
+
+from .comms_models import LLMSession
 from .dialog_artifacts import catalogue, register
 from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
 from .models import Context, DialogTopic, Entry, Tag
@@ -32,6 +35,22 @@ class TopicTest(TestCase):
             self.ids.append(row.pk)
         self.owner = get_user_model().objects.create_superuser('reader')
         self.client.force_login(self.owner)
+
+    def test_prompt_binding(self):
+        session = LLMSession.objects.create(id=str(uuid4()), host='testhost', native_id='right',
+            client='test', name='fixture', last_seen=timezone.now())
+        row = Entry.objects.get(pk=self.ids[-1])
+        row.data['hostname'] = session.host
+        row.save(update_fields=['data'])
+        item = dict(url='https://example.org/guide', title='Telemetry handbook', topics=['Telemetry'])
+        saved = register([item], session.pk, create_topics=True)
+        self.assertEqual(saved['saved'][0]['turn'], row.pk)
+        peer = Entry.objects.get(pk=self.ids[-2])
+        peer.data.update(hostname=session.host, role='peer')
+        peer.timestamp_created = row.timestamp_created + 5
+        peer.save(update_fields=['data', 'timestamp_created'])
+        with self.assertRaisesRegex(ValueError, 'peer message'):
+            register([item], session.pk)
 
     def test_private_history(self):
         self.assertGreater(observe(7, {}, True)['new_topics'], 0)
