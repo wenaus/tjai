@@ -253,3 +253,30 @@ sudo -u postgres psql tjai < /tmp/restore.sql
 ### Applog cleanup
 
 The action agent automatically prunes `action_agent` and `system_health` log entries older than 7 days (runs hourly in the main loop). Other sources, e.g. `health_digest` and `llm_usage`, are preserved indefinitely.
+
+## Personal Scroll topics
+
+Only the personal site's superuser gets the Topics row or can query and edit
+the index. The viewer and local discovery code come from the pinned TeamComms
+package. Names, aliases, corrections, URL references and turn IDs live in two
+TJAI tables (migration 0037). Discovery leaves the source entries and tags
+alone. It reads personal prompts and replies, skips commentary, unattended
+sessions and imported team messages, and makes no outbound requests.
+
+From the deployed site, preview and then run a seven-day pass with
+`./.venv/bin/python manage.py observe_dialog --days 7 --dry-run` and the same
+command without `--dry-run`. Optional `--seed-stdin` accepts a private JSON
+object mapping names to lists of aliases. Keep this input out of the repo.
+Output consists of counts. Runs are atomic and preserve previous corrections.
+
+After the initial pass, install the observe_dialog line from scripts/cron/crontab
+alongside existing jobs. It checks once a minute, scans a rolling day on new
+activity, catches up hourly during idle periods and revisits seven days after
+an edit. The dialog_topic_pass SysConfig timestamp records the last completed
+pass. A failure appears in AppLog under observe_dialog.
+
+Select a topic for its history and links across sessions. Active topics show
+first, with All for the full list. Use + Topic to create one and drag it to a
+turn. The + on a turn also lets you assign, confirm or remove a topic. Dashes
+mark suggestions and solid underlines mark assignments. Edit on a selected
+topic offers rename, merge and discard.

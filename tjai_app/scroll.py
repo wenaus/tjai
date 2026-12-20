@@ -13,6 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from teamcomms.ui import scroll
+from . import scroll_topics
 from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn
 from .scroll_seen import highlight
 from .comms_dialog import client_spellings
@@ -41,6 +42,7 @@ AI_HI = Q(context_id=TEAMCOMMS_DIALOG_CONTEXT, data__dialog_projection='teamcomm
 def page(request):
     nonce = secrets.token_urlsafe(24)
     context = {'current_page': 'scroll', 'menu_nonce': nonce,
+               'topic_write': reverse('scroll_topics') if request.user.is_superuser else '',
                'board_write': reverse('scroll_board'), 'team_board': TC_URL + '/entries?board=tc&new=1'}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
@@ -56,7 +58,7 @@ def page(request):
 @login_required
 @require_safe
 def asset(request, name):
-    if name not in ('scroll.js', 'scroll.css'):
+    if name not in ('scroll.js', 'scroll.css', 'topics.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})
@@ -137,7 +139,13 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if streams:
         rows = rows.filter(session_filter(streams))
     additional = None
-    if boards or (q and not selected):
+    subject = params.get('topic')
+    if subject:
+        if not personal_admin or boards:
+            raise ValueError('Unavailable topic')
+        subject = scroll_topics.lookup(subject)
+        rows = scroll_topics.selected_rows(rows, subject)
+    elif boards or (q and not selected):
         notes = Entry.objects.filter(board_filter(boards or BOARDS, user_id)).only(
             'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
         if streams or not selected:
@@ -202,6 +210,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if sid == TEAMCOMMS:
             details = dict(audience=who.get('audience', ''), topic=data.get('topic', ''),
                            source=who['source'])
+        if personal_admin and row.context_id == scroll_topics.CURRENT_DIALOG_CONTEXT:
+            details['topicEligible'] = data.get('role') in ('user', 'assistant') and sid not in agents
         turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid, **details,
                           ai_peer=ai_peer,
                           scroll_links=data.get('scroll_links') or {},
@@ -226,7 +236,10 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if user_id is not None:
         board_links(turns, user_id)
         highlight(user_id, choices, turns)
-    return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
+    result = dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
+    if personal_admin:
+        result['topics'] = scroll_topics.describe(turns, subject)
+    return result
 
 
 @login_required

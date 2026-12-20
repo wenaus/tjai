@@ -1,0 +1,234 @@
+"""Topic index for the operator's personal dialog. No writes to entries or TeamComms."""
+from collections import defaultdict
+import json
+import time
+
+from django.contrib.auth.decorators import login_required
+from django.db import connection, transaction
+from django.db.models import Count, Max
+from django.http import JsonResponse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_POST
+
+from teamcomms.ui import topics
+from .dialog_context import CURRENT_DIALOG_CONTEXT
+from .models import DialogAssociation as Association, DialogTopic as Topic, SysConfig
+
+
+def sources():
+    from .scroll import dialog_rows, _memory_jobs, _sessions
+    minute = int(time.monotonic() // 60)
+    _, groups, agents = _sessions(minute)
+    ignored = set(_memory_jobs(minute))
+    for agent in agents:
+        ignored.update(groups.get(agent, []))
+    return dialog_rows().filter(
+        context_id=CURRENT_DIALOG_CONTEXT, data__role__in=['user', 'assistant']
+    ).exclude(data__session_id__in=list(ignored))
+
+
+def lock():
+    # Serialize short edits and the scheduled pass even on an empty index.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(17399, 37)")
+
+
+def visible():
+    return Association.objects.exclude(accepted=False).filter(topic__discarded=False)
+
+
+def selected_rows(rows, topic):
+    return rows.filter(pk__in=visible().filter(topic=topic).values('turn'))
+
+
+def describe(turns, selected):
+    items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0)
+             for t in Topic.objects.filter(discarded=False)}
+    for row in visible().values('topic_id').annotate(latest=Max('stamp'), count=Count('pk')):
+        if item := items.get(row['topic_id']):
+            item.update(latest=max(item['latest'] if not item['auto'] else 0, row['latest']),
+                        count=row['count'])
+    by_id = {turn['id']: turn for turn in turns}
+    for link in visible().filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
+        by_id[link.turn].setdefault('subjects', []).append(dict(
+            id=str(link.topic_id), explicit=bool(link.accepted), reason=link.reason))
+    artifacts = {}
+    if selected:
+        # Check continued membership in the authorized population, including
+        # for products on pages of history not loaded into the browser.
+        refs = visible().filter(topic=selected).exclude(artifacts={}).order_by('-stamp')
+        refs = refs.filter(turn__in=sources().values('pk'))
+        for links in refs.values_list('artifacts', flat=True):
+            for url, title in links.items():
+                artifacts.setdefault(url, title)
+    return dict(items=sorted(items.values(), key=lambda t: -t['latest']), artifacts=artifacts)
+
+
+def checked_name(value):
+    name = ' '.join(value.split()) if isinstance(value, str) else ''
+    if not topics.key(name) or len(name) > 80:
+        raise ValueError("Use a topic name of up to 80 characters.")
+    return name
+
+
+def lookup(value):
+    if not isinstance(value, str) or not value.isdecimal() or len(value) > 18:
+        raise ValueError("Choose a topic.")
+    try:
+        return Topic.objects.get(pk=value, discarded=False)
+    except Topic.DoesNotExist:
+        raise ValueError("This topic is no longer available.") from None
+
+
+def merge(source, target):
+    if target.pk == source.pk:
+        raise ValueError("Choose a different topic.")
+    target.aliases = sorted(set(target.aliases + [source.name] + source.aliases))
+    # Preserve each explicit choice. The destination decides conflicting edits.
+    existing = {link.turn: link for link in target.links.all()}
+    for link in source.links.all():
+        prior = existing.get(link.turn)
+        if not prior:
+            continue
+        if prior.accepted is None and link.accepted is not None:
+            prior.accepted, prior.reason = link.accepted, link.reason
+            prior.save(update_fields=['accepted', 'reason'])
+    source.links.exclude(turn__in=existing).update(topic=target)
+    source.discarded = True
+    source.save(update_fields=['discarded'])
+
+
+@transaction.atomic
+def change(body):
+    lock()
+    op = body.get('action')
+    if op in ('create', 'rename'):
+        name = checked_name(body.get('name'))
+        topic = Topic() if op == 'create' else lookup(body.get('id'))
+        if any(topics.key(other) == topics.key(name) for other in
+               Topic.objects.filter(discarded=False).exclude(pk=topic.pk).values_list('name', flat=True)):
+            raise ValueError("That topic already exists.")
+        if topic.name and topic.name != name and topic.name not in topic.aliases:
+            topic.aliases = [*topic.aliases, topic.name]
+        topic.name = name
+        topic.automatic = False
+        topic.changed = time.time()
+        topic.save()
+    else:
+        topic = lookup(body.get('id'))
+    if op == 'merge':
+        target = lookup(body.get('target'))
+        merge(topic, target)
+        topic = target
+    elif op == 'discard':
+        topic.discarded = True
+    elif op in ('assign', 'remove') or (op == 'create' and body.get('turn')):
+        turn = body.get('turn')
+        if not isinstance(turn, str) or len(turn) > 36:
+            raise ValueError("Choose a dialog turn.")
+        row = sources().filter(pk=turn).only('timestamp_created', 'content', 'data').first()
+        if row is None:
+            raise ValueError("This turn is unavailable for personal topics.")
+        topic.links.update_or_create(turn=turn, defaults=dict(
+            stamp=row.timestamp_created, accepted=op != 'remove', reason='',
+            artifacts=topics.artifacts(row.content, row.data.get('scroll_links') or {})))
+    elif op not in ('create', 'rename'):
+        raise ValueError("Unknown topic action.")
+    topic.changed = time.time()
+    topic.automatic = False
+    topic.save()
+    return str(topic.pk)
+
+
+@login_required
+@never_cache
+@require_POST
+def edit(request):
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Unavailable'}, status=403)
+    try:
+        body = json.loads(request.body)
+        if not isinstance(body, dict):
+            raise ValueError("Invalid action.")
+        return JsonResponse({'id': change(body)})
+    except ValueError as error:
+        return JsonResponse({'error': str(error)}, status=400)
+
+
+@transaction.atomic
+def observe(days, seed, dry_run, incremental=False):
+    with connection.cursor() as cursor:
+        cursor.execute("SET LOCAL statement_timeout = '12s'")
+    lock()
+    now = time.time()
+    checkpoint = SysConfig.objects.filter(pk='dialog_topic_pass').first()
+    last = checkpoint.timestamp_modified if checkpoint else 0
+    edited = Topic.objects.filter(automatic=False, changed__gte=last).exists()
+    if incremental and not edited and now - last < 3600:
+        # The partial dialog time index also serves this existence check.
+        # Revisit late arrivals on the next pass, at least once per hour.
+        from .scroll import dialog_rows
+        if not dialog_rows().filter(context_id=CURRENT_DIALOG_CONTEXT,
+                                    timestamp_created__gte=last - 30).exists():
+            return dict(turns=0, new_topics=0, new_links=0)
+    # Follow new exchanges on a short rolling window. After an edit, revisit
+    # the full seed interval with the corrected examples.
+    if edited:
+        days = max(days, 7)
+    since = now - days * 86400
+    rows = sources().filter(timestamp_created__gte=since).order_by('timestamp_created', 'id')
+    fields = ('pk', 'timestamp_created', 'data__session_id', 'data__role', 'content',
+              'data__scroll_links', 'data__hostname', 'data__phase')
+    titles, turns = {}, {}
+    for pk, stamp, session, role, text, labels, host, phase in rows.values_list(*fields).iterator(500):
+        if phase == 'commentary' or not text.strip():
+            continue
+        turns[pk] = topics.Turn(pk, stamp, (host, session or pk), role, text)
+        if labels:
+            titles[pk] = labels
+    groups, spellings = topics.exchanges(turns.values())
+    catalogue = list(Topic.objects.all())
+    known = [term for t in catalogue for term in [t.name, *t.aliases]]
+    for name, aliases in seed.items():
+        if name not in known:
+            catalogue.append(Topic(name=checked_name(name), aliases=[checked_name(a) for a in aliases]))
+            known.extend([name, *aliases])
+    for name in topics.discover(groups, spellings, known):
+        catalogue.append(Topic(name=name))
+    terms, new = {}, {}
+    for index, item in enumerate(catalogue, 1):
+        if item.discarded:
+            continue
+        ident = item.pk or -index
+        terms[ident] = [item.name, *item.aliases]
+        if not item.pk:
+            new[ident] = item
+    decisions = list(Association.objects.filter(accepted__isnull=False, topic__discarded=False)
+                     .values_list('turn', 'topic_id', 'accepted'))
+    examples = defaultdict(list)
+    bodies = dict(sources().filter(pk__in=[d[0] for d in decisions]).values_list('pk', 'content'))
+    for pk, ident, accepted in decisions:
+        if pk in bodies:
+            examples[ident].append((accepted, bodies[pk]))
+    proposals = {(pk, ident): reason for pk, ident, reason in topics.associations(groups, terms, examples)}
+    prior = {(pk, ident): accepted for pk, ident, accepted in Association.objects.filter(
+        stamp__gte=since, topic__discarded=False).values_list('turn', 'topic_id', 'accepted')}
+    additions = proposals.keys() - prior.keys()
+    generated = {ident for _, ident in additions if ident in new}
+    summary = dict(turns=len(turns), new_topics=len(generated), new_links=len(additions))
+    if dry_run:
+        return summary
+    for ident in generated:
+        new[ident].changed = now
+        new[ident].save()
+    links = {}
+    batch = []
+    for pk, ident in additions:
+        if pk not in links:
+            links[pk] = topics.artifacts(turns[pk].text, titles.get(pk, {}))
+        batch.append(Association(topic_id=new[ident].pk if ident < 0 else ident,
+            turn=pk, reason=proposals[pk, ident][:120], stamp=turns[pk].time, artifacts=links[pk]))
+    Association.objects.bulk_create(batch, batch_size=500)
+    SysConfig.objects.update_or_create(key='dialog_topic_pass', defaults={
+        'timestamp_modified': now, 'value': str(now)})
+    return summary

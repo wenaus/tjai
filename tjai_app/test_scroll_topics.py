@@ -1,0 +1,60 @@
+"""Focused integration check for the personal topic index, with synthetic dialog."""
+import time
+from uuid import uuid4
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
+from .models import Context, DialogTopic, Entry, Tag
+from .scroll_topics import change, observe
+
+
+class TopicTest(TestCase):
+    def setUp(self):
+        now = time.time()
+        context, _ = Context.objects.get_or_create(name=CURRENT_DIALOG_CONTEXT, defaults={
+            'timestamp_created': now, 'timestamp_modified': now})
+        self.ids = []
+        for i in range(65):
+            stamp = now - (65-i)*65
+            text = 'Lunar Relay telemetry'
+            if i == 0:
+                text += ' [Reference](https://example.org/guide)'
+            if i == 64:
+                text += ' signal beacon antenna'
+            row = Entry.objects.create(id=str(uuid4()), context=context, content=text,
+                kind='memory', timestamp_created=stamp, timestamp_modified=stamp,
+                data={'session_id': 'left' if i < 40 else 'right', 'role': 'assistant' if i % 2 else 'user', 'client': 'test'})
+            Tag.objects.create(entry=row, tag_name=DIALOG_TAG)
+            self.ids.append(row.pk)
+        self.owner = get_user_model().objects.create_superuser('reader')
+        self.client.force_login(self.owner)
+
+    def test_private_history(self):
+        self.assertGreater(observe(7, {}, True)['new_topics'], 0)
+        self.assertFalse(DialogTopic.objects.exists())
+        observe(7, {}, False)
+        subject = DialogTopic.objects.get()
+        key = str(subject.pk)
+        feed = reverse('scroll_feed')
+        history = self.client.get(feed, {'topic':key}).json()
+        self.assertEqual(len(history['turns']), 60)
+        self.assertEqual({t['session'] for t in history['turns']}, {'left', 'right'})
+        self.assertEqual(history['topics']['artifacts'], {'https://example.org/guide':'Reference'})
+        change(dict(action='rename', id=key, name='Operations'))
+        change(dict(action='remove', id=key, turn=self.ids[0]))
+        other = change(dict(action='create', name='Measurements', turn=self.ids[-1]))
+        observe(7, {}, False)
+        self.assertFalse(subject.links.get(turn=self.ids[0]).accepted)
+        self.assertGreater(DialogTopic.objects.get(pk=other).links.count(), 1)
+        change(dict(action='merge', id=other, target=key))
+        self.assertTrue(subject.links.get(turn=self.ids[-1]).accepted)
+        self.client.force_login(get_user_model().objects.create_user('guest'))
+        self.assertNotIn('topics', self.client.get(feed).json())
+        self.assertEqual(self.client.get(feed, {'topic':key}).status_code, 400)
+        self.assertEqual(self.client.post(reverse('scroll_topics'), {}).status_code, 403)
+        change(dict(action='discard', id=key))
+        observe(7, {}, False)
+        self.assertFalse(DialogTopic.objects.filter(discarded=False).exists())

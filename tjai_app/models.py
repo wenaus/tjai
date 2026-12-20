@@ -449,3 +449,25 @@ class WrangleWorker(models.Model):
     class Meta:
         managed = False
         db_table = 'wrangle_workers'
+
+
+class DialogTopic(models.Model):
+    """Private index for this single-user site, independent of entry tags."""
+    name = models.CharField(max_length=80)
+    aliases = models.JSONField(default=list)
+    discarded = models.BooleanField(default=False)
+    automatic = models.BooleanField(default=True)
+    changed = models.FloatField()
+
+
+class DialogAssociation(models.Model):
+    topic = models.ForeignKey(DialogTopic, on_delete=models.CASCADE, related_name='links')
+    # Imports and purges can use raw SQL. Do not impose a new FK on the entry store.
+    turn = models.CharField(max_length=36)
+    accepted = models.BooleanField(null=True)
+    reason = models.CharField(max_length=120, blank=True)
+    artifacts = models.JSONField(default=dict)
+    stamp = models.FloatField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['turn', 'topic'], name='unique_turn_topic')]
