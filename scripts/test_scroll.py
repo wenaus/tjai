@@ -1,5 +1,6 @@
 """Check the personal Scroll adapter against a private temporary PostgreSQL database."""
 import os
+from datetime import timedelta
 from pathlib import Path
 import subprocess
 import tempfile
@@ -44,11 +45,12 @@ def check():
     labels = {51: dict(model='example-a', reasoning_effort='high'),
               52: dict(model='example-b', reasoning_effort='xhigh'),
               54: dict(model='example-c')}
+    start = timezone.now() - timedelta(hours=24, minutes=20)
     for i in range(100):
         dialog.record_dialog(dict(hostname='test', client='claude-code' if i % 3 == 1 else 'codex',
             session_id=str(i % 3),
             role='assistant', phase='commentary' if i == 51 else 'final', content=f'Example {i}',
-            source_id=str(i), timestamp=f'2026-12-17T12:{i//2:02d}:00Z', **labels.get(i, {})))
+            source_id=str(i), timestamp=(start + timedelta(minutes=i//2)).isoformat(), **labels.get(i, {})))
 
     dialog.record_dialog(dict(hostname='test', client='codex', session_id='0',
         role='assistant', content_type='thinking', content='Excluded record', source_id='100'))
@@ -73,6 +75,10 @@ def check():
     assert feed(q='Example 51')['sessions']['analysis']['latest'] == latest
     assert feed(after=recent['turns'][-1]['id'])['sessions']['ops']['latest'] == latest
     assert not feed(q='Excluded')['turns']
+    assert not feed(q='Example 12')['turns']
+    assert len(feed(q='Example 12', days=2)['turns']) == 1
+    assert len(feed(q='Example 12', days=0)['turns']) == 1
+    assert client.get('/scroll/feed', {'q':'Example', 'days':'1.5'}).status_code == 400
     hit, = feed(q='Example 51')['turns']
     assert hit['phase'] == 'commentary'
     assert hit in feed(turn=hit['id'])['turns']

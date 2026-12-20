@@ -76,6 +76,8 @@ def _feed(params):
         rows = rows.filter(session_filter(selected))
     if q:
         rows = rows.filter(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
+        if since := scroll.search_since(params):
+            rows = rows.filter(timestamp_created__gte=since.timestamp())
     batch, before, after = scroll.window(rows, params, timestamp='timestamp_created')
     choices = {}
 
