@@ -3,6 +3,7 @@ teamcomms-ai @ git+https://github.com/wenaus/teamcomms-ai.git@500cc18d820611ed47
 django-environ>=0.11
 Pillow>=10.0.0
 requests>=2.31.0
+python-dateutil>=2.9  # date parsing in views.py
 psycopg[binary]>=3.2
 markdown>=3.5
 nh3>=0.3.0  # HTML sanitization for rendered entry and external Markdown

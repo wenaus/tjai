@@ -5,3 +5,4 @@
 gunicorn>=23.0.0
 py-spy>=0.4.2
 supervisor>=4.2.0
+boto3>=1.42  # AWS checks in scripts/watchdog.py and scripts/system_health.py
