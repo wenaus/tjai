@@ -5,7 +5,7 @@ import time
 
 from django.contrib.auth.decorators import login_required
 from django.contrib.postgres.search import SearchQuery
-from django.db.models import Q
+from django.db.models import Count, Max, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -214,9 +214,10 @@ def _feed(params, user_id=None):
     if TEAMCOMMS in choices:
         choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
     for key, label in BOARDS.items():
-        stamp = Entry.objects.filter(board_filter([key], user_id)).order_by(
-            '-timestamp_modified').values_list('timestamp_modified', flat=True).first()
-        choices[key] = dict(name=label, kind='board', latest=stamp or 0)
+        stats = Entry.objects.filter(board_filter([key], user_id)).aggregate(
+            count=Count('pk'), latest=Max('timestamp_modified'), lastEntry=Max('timestamp_created'))
+        stats['latest'] = stats['latest'] or 0
+        choices[key] = dict(name=label, kind='board', **stats)
     if user_id is not None:
         board_links(turns, user_id)
         highlight(user_id, choices, turns)

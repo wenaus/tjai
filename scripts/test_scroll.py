@@ -191,9 +191,20 @@ def check():
     assert mixed[-1]['text'] == 'Edited in TC' and len(mixed) == 31
     assert feed(session=['analysis', '_tcboard'], before=projected)['turns'][-1]['session'] == 'analysis'
     assert save(id=projected, text='Wrong destination').status_code == 404
+    assert mine['canDelete']
+    stats = feed(session='_myboard')['sessions']['_myboard']
+    assert stats['count'] == 2 and stats['lastEntry'] == newer_note['time']
+    to_delete = dict(id=note, revision=older_note['revision'], action='delete')
+    assert save(**to_delete).status_code == 400
+    assert save(id=note, revision=mine['revision'], action='delete', confirmed=True).status_code == 409
+    assert save(**to_delete, confirmed=True).json()['deleted']
+    original = next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)
+    assert original['boardLinks'] == [{'id':projected, 'board':'_tcboard'}]
     client.force_login(get_user_model().objects.create_user('other'))
+    assert save(id=newer_note['id'], revision=newer_note['revision'], action='delete', confirmed=True).status_code == 404
     assert not feed(session='_myboard')['turns'] and not feed(q='bravo', days=0)['turns']
     assert not feed(session='_tcboard')['turns'][0]['origin']
+    assert not feed(session='_tcboard')['turns'][0]['canDelete']
     assert 'boardLinks' not in next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)
     assert save(id=note, text='Other operator').status_code == 404
     connections.close_all()

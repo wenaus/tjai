@@ -58,6 +58,7 @@ def board_turn(row, user_id):
     own = data.get('board_owner') == str(user_id)
     return dict(id=row.pk, time=row.timestamp_created, session=key, role='note',
                 speaker=data.get('board_author', 'Me'), text=row.content,
+                canDelete=key == MY and own,
                 origin=data.get('board_origin') if own else None,
                 originBoard=data.get('origin_board') if own else None,
                 href=href, revision=row.timestamp_modified)
@@ -74,7 +75,23 @@ def save(request):
         if not isinstance(body, dict):
             raise ValueError
         content = body.get('text')
-        if not isinstance(content, str) or not content.strip() or len(content) > 40000 or '\x00' in content:
+        if body.get('action') == 'delete':
+            from .services import delete_entry
+            if body.get('confirmed') is not True or not body.get('id'):
+                raise ValueError
+            row = mine(request).select_for_update().filter(pk=str(uuid.UUID(body['id']))).first()
+            if not row:
+                return JsonResponse({'error': 'Board item unavailable.'}, status=404)
+            if row.timestamp_modified != body.get('revision'):
+                return JsonResponse({'error': 'Item changed. Reload before deleting.'}, status=409)
+            result = delete_entry(row.pk, row.content, source='scroll')
+            if not result.get('deleted'):
+                return JsonResponse({'error': 'Unable to delete board item.'}, status=409)
+            return JsonResponse({'deleted': True})
+        draft = body.get('teamDraft') is True
+        if draft and (body.get('id') or not body.get('origin')):
+            raise ValueError
+        if not draft and (not isinstance(content, str) or not content.strip() or len(content) > 40000 or '\x00' in content):
             return JsonResponse({'error': 'Enter between 1 and 40,000 characters.'}, status=400)
         now = time.time()
         if body.get('id'):
@@ -103,9 +120,11 @@ def save(request):
                 data['board_origin'] = origin
                 if len(ids) > 1:
                     data['board_parts'] = sorted(ids)
-            if body.get('teamDraft'):
+            if draft:
                 # The random reference crosses the boundary. The source IDs stay here.
-                token = str(uuid.uuid4())
+                token = str(uuid.UUID(body['reference'])) if 'reference' in body else str(uuid.uuid4())
+                if SysConfig.objects.filter(key='scroll_draft_' + token).exists():
+                    return JsonResponse({'error': 'Draft reference already used.'}, status=409)
                 SysConfig.objects.create(key='scroll_draft_' + token, value=json.dumps(data), timestamp_modified=now)
                 return JsonResponse({'reference': token})
             row = Entry.objects.create(id=str(uuid.uuid7()), kind='memory', content=content,
@@ -136,11 +155,11 @@ def project(source, entry, author):
     with transaction.atomic():
         previous = Entry.objects.filter(pk=pk).values_list('data', flat=True).first() or {}
         if previous.get('board_owner'):
-            data.update({k: v for k, v in previous.items() if k.startswith('board_') and k != 'board_author'})
+            data.update({k: v for k, v in previous.items() if (k.startswith('board_') and k != 'board_author') or k == 'origin_board'})
         elif isinstance(reference, str) and re.fullmatch('[0-9a-f-]{36}', reference):
             pending = SysConfig.objects.select_for_update().filter(key='scroll_draft_' + reference).first()
             if pending:
-                data.update({k: v for k, v in json.loads(pending.value).items() if k.startswith('board_')})
+                data.update({k: v for k, v in json.loads(pending.value).items() if k.startswith('board_') or k == 'origin_board'})
                 pending.delete()
         context, _ = Context.objects.get_or_create(name=TEAM_BOARD_CONTEXT, defaults={
             'title': 'TC board', 'timestamp_created': stamp, 'timestamp_modified': stamp})
