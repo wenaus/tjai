@@ -1,6 +1,7 @@
 """Topic index for the operator's personal dialog. No writes to entries or TeamComms."""
 from collections import defaultdict
 import json
+import re
 import time
 
 from django.contrib.auth.decorators import login_required
@@ -12,19 +13,19 @@ from django.views.decorators.http import require_POST
 
 from teamcomms.ui import topics
 from .dialog_context import CURRENT_DIALOG_CONTEXT
+from .dialog_people import dialog_attribution
 from .models import DialogAssociation as Association, DialogTopic as Topic, SysConfig
 
 
-def sources():
+def sources(*, boundaries=False):
     from .scroll import dialog_rows, _memory_jobs, _sessions
     minute = int(time.monotonic() // 60)
     _, groups, agents = _sessions(minute)
     ignored = set(_memory_jobs(minute))
     for agent in agents:
         ignored.update(groups.get(agent, []))
-    return dialog_rows().filter(
-        context_id=CURRENT_DIALOG_CONTEXT, data__role__in=['user', 'assistant']
-    ).exclude(data__session_id__in=list(ignored))
+    roles = ['user', 'assistant', 'peer'] if boundaries else ['user', 'assistant']
+    return dialog_rows().filter(context_id=CURRENT_DIALOG_CONTEXT, data__role__in=roles).exclude(data__session_id__in=list(ignored))
 
 
 def lock():
@@ -176,14 +177,21 @@ def observe(days, seed, dry_run, incremental=False):
     if edited:
         days = max(days, 7)
     since = now - days * 86400
-    rows = sources().filter(timestamp_created__gte=since).order_by('timestamp_created', 'id')
+    rows = sources(boundaries=True).filter(timestamp_created__gte=since).order_by('timestamp_created', 'id')
     fields = ('pk', 'timestamp_created', 'data__session_id', 'data__role', 'content',
               'data__scroll_links', 'data__hostname', 'data__phase')
     titles, turns = {}, {}
+    boundaries = defaultdict(int)
     for pk, stamp, session, role, text, labels, host, phase in rows.values_list(*fields).iterator(500):
+        # Peer messages start a new exchange but are never training text.
+        if role == 'peer':
+            boundaries[host, session] += 1
+            continue
+        text = re.sub(r'^\s*::browser-complete\{[^\n]*\}\s*', '', text)
         if phase == 'commentary' or not text.strip():
             continue
-        turns[pk] = topics.Turn(pk, stamp, (host, session or pk), role, text)
+        stream = (host, session or pk, boundaries[host, session])
+        turns[pk] = topics.Turn(pk, stamp, stream, role, text)
         if labels:
             titles[pk] = labels
     groups, spellings = topics.exchanges(turns.values())
@@ -193,7 +201,9 @@ def observe(days, seed, dry_run, incremental=False):
         if name not in known:
             catalogue.append(Topic(name=checked_name(name), aliases=[checked_name(a) for a in aliases]))
             known.extend([name, *aliases])
-    for name in topics.discover(groups, spellings, known):
+    # The operator's own name recurs in handoffs between sessions.
+    speaker = dialog_attribution({'role': 'user'})['speaker'].split(' · ')[0]
+    for name in topics.discover(groups, spellings, [*known, speaker]):
         catalogue.append(Topic(name=name))
     terms, new = {}, {}
     for index, item in enumerate(catalogue, 1):
