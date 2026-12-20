@@ -58,6 +58,7 @@ def check():
     all_rows = older['turns'] + recent['turns']
     assert len({r['id'] for r in all_rows}) == len(all_rows) == 67
     assert all(r['session'] == 'analysis' for r in all_rows)
+    assert {r['speaker'] for r in all_rows} == {'Claude', 'Codex'}
     latest = recent['turns'][-1]['time']
     assert older['sessions']['analysis']['latest'] == latest
     assert feed(q='Example 51')['sessions']['analysis']['latest'] == latest

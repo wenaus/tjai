@@ -91,11 +91,14 @@ def _feed(params):
     for row in batch:
         data = row.data or {}
         who = dialog_attribution(data, local)
+        speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
+        if who['source'] == 'Dialog' and data.get('role') == 'assistant':
+            speaker = {'codex': 'Codex', 'claude-code': 'Claude', 'claude': 'Claude'}.get(speaker, speaker)
         sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'))
         ref = data.get('entry_id') or row.pk
         turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid,
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
-                          speaker=who['speaker'], text=row.content,
+                          speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))
     # A search or direct link may reach sessions outside the recent window.
     for key in set(choices).union(selected):

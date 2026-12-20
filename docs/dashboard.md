@@ -35,7 +35,8 @@ over a link to see its speaker, session, time and destination.
 Search uses the dialog full-text index across the selected sessions.
 **Context** shows the surrounding turns, **Entry** opens the TJAI record
 and **Copy link** copies a URL to the turn in context. **Live** returns to the
-latest turns. Scrolling up pauses automatic scrolling.
+latest turns. Scrolling up pauses automatic scrolling. Approaching either
+end loads more turns automatically and keeps the current turn in place.
 
 The TeamComms browser reads the login-protected TJAI feed at `/scroll/feed`.
 Dialog stays in TJAI. The feed uses Dialog's deduplication, omits internal
