@@ -129,6 +129,39 @@ def sync_transcripts(args, source, state):
     return added, state
 
 
+def sync_board(args, source):
+    """Read tagged team entries with the same identity as the dialog import."""
+    from tjai_app.models import Entry
+    from tjai_app.scroll_boards import TAG, TC, TC_URL, board_filter, project
+    if source != TC_URL:
+        return
+    known = Entry.objects.filter(board_filter([TC], None))
+    revisions = dict(known.values_list('data__tc_entry', 'data__tc_revision'))
+    seen, offset, identities = set(), 0, None
+    while True:
+        page = call(args, 'search_entries', {'tag': TAG, 'status': 'active', 'limit': 100, 'offset': offset})
+        for summary in page['entries']:
+            key = summary['entry_id']
+            seen.add(key)
+            if summary['revision'] == revisions.get(key):
+                continue
+            record = call(args, 'get_entry', {'entry_id': key, 'max_content_length': 40000})
+            if identities is None:
+                identities = read_identities(args)
+            author = identities.get(record['author_id'], {}).get('participant_name', 'TeamComms')
+            project(source, record, author)
+        following = page['next_offset']
+        if following is None:
+            break
+        if following <= offset:
+            raise ValueError('Team board cursor did not advance')
+        offset = following
+    # Drop archived or untagged copies from Scroll only after a complete read.
+    retired = revisions.keys() - seen
+    if retired:
+        known.filter(data__tc_entry__in=list(retired)).update(deleted_at=time.time())
+
+
 def sync(args):
     source = json.loads(args.config.read_text())['url'].rstrip('/')
     state = sync_state()
@@ -166,6 +199,10 @@ def sync(args):
         if not page['has_more']:
             break
     transcript_added, state = sync_transcripts(args, source, state)
+    try:
+        sync_board(args, source)
+    except Exception as exc:
+        print('Team board refresh failed:', type(exc).__name__, file=sys.stderr)
     print(json.dumps({'added': added, 'messages': state['messages'], 'complete': state['complete'],
                       'transcript_added': transcript_added,
                       'transcript_complete': state['transcript_complete']}))

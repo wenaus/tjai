@@ -13,8 +13,10 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from teamcomms.ui import scroll
+from .scroll_boards import BOARDS, MY, TC, TC_URL, board_filter, board_turn
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
+from .dialog import MEMORY_JOB_PREFIX
 from .dialog_context import TEAMCOMMS_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution, dialog_population, sync_state
 from .models import Entry
@@ -37,10 +39,11 @@ AI_HI = Q(context_id=TEAMCOMMS_DIALOG_CONTEXT, data__dialog_projection='teamcomm
 @require_safe
 def page(request):
     nonce = secrets.token_urlsafe(24)
-    context = {'current_page': 'scroll', 'menu_nonce': nonce}
+    context = {'current_page': 'scroll', 'menu_nonce': nonce,
+               'board_write': reverse('scroll_board'), 'team_board': TC_URL + '/entries'}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
-        title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context),
+        title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context, request=request),
         navigation_html=render_to_string('tjai_app/_menu.html', context, request=request)))
     response['Referrer-Policy'] = 'same-origin'
     response['Content-Security-Policy'] = (
@@ -88,15 +91,33 @@ def _recent_people(newest, local):
     return list(people.values())
 
 
-def _feed(params):
-    selected, q = scroll.filters(params)
-    base = dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
+def dialog_rows():
+    return dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
         Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
+
+
+@lru_cache(maxsize=1)
+def _memory_jobs(minute):
+    # Native IDs only. A restarted interactive session may reuse a job's name.
+    jobs = dialog_rows().filter(data__client='codex', data__role='harness',
+        search_vector=SearchQuery('memory writing agent', config='english'),
+        content__startswith=MEMORY_JOB_PREFIX).values_list('data__session_id', flat=True)
+    return tuple(sid for sid in jobs if sid)
+
+
+def _feed(params, user_id=None):
+    selected, q = scroll.filters(params)
+    base = dialog_rows()
     # Leave earlier links and paging cursors usable even if they name a greeting.
     cursor = params.get('turn') or params.get('before') or params.get('after')
-    rows = base.exclude(AI_HI & ~Q(pk=cursor) if cursor else AI_HI).only(
-        'id', 'context_id', 'data', 'content', 'timestamp_created')
-    names, groups, agents = _sessions(int(time.monotonic() // 60))
+    minute = int(time.monotonic() // 60)
+    generated = Q(data__session_id__in=_memory_jobs(minute))
+    if params.get('turn') and base.filter(generated, pk=params['turn']).exists():
+        generated = Q(pk__in=[])
+    hidden = AI_HI | generated
+    rows = base.exclude(hidden & ~Q(pk=cursor) if cursor else hidden).only(
+        'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
+    names, groups, agents = _sessions(minute)
 
     def session_filter(keys):
         # The imported messages and shared transcript turns occupy their own
@@ -109,8 +130,14 @@ def _feed(params):
             match |= Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)
         return match
 
-    if selected:
-        rows = rows.filter(session_filter(selected))
+    streams = [key for key in selected if key not in BOARDS]
+    boards = [key for key in selected if key in BOARDS]
+    if streams:
+        rows = rows.filter(session_filter(streams))
+    if boards or (q and not selected):
+        notes = Entry.objects.filter(board_filter(boards or BOARDS, user_id)).only(
+            'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
+        rows = (rows | notes) if streams or not selected else notes
     if q:
         rows = rows.filter(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
         if since := scroll.search_since(params):
@@ -132,7 +159,7 @@ def _feed(params):
 
     # Every live poll carries activity for other sessions too. Heartbeats do
     # not count, and reading history must never reset the last turn time.
-    newest = base.exclude(AI_HI).order_by('-timestamp_created', '-id')
+    newest = base.exclude(hidden).order_by('-timestamp_created', '-id')
     for native, host, client, context, stamp in newest.values_list(
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
         key = identify(native, host, client, context)
@@ -141,6 +168,9 @@ def _feed(params):
     turns = []
     for row in batch:
         data = row.data or {}
+        if data.get('scroll_board') in BOARDS:
+            turns.append(board_turn(row))
+            continue
         who = dialog_attribution(data, local)
         speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
         if who['source'] == 'Dialog' and data.get('role') == 'assistant':
@@ -165,7 +195,7 @@ def _feed(params):
                           speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))
     # Keep TeamComms reachable even when the recent window is all personal dialog.
-    for key in set(choices).union(selected, [TEAMCOMMS]):
+    for key in set(choices).union(streams, [TEAMCOMMS]):
         if 'latest' in choices.get(key, {}):
             continue
         last = newest.filter(session_filter([key])).values_list(
@@ -174,6 +204,10 @@ def _feed(params):
             choices[identify(*last[:4])]['latest'] = last[4]
     if TEAMCOMMS in choices:
         choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
+    for key, label in BOARDS.items():
+        stamp = Entry.objects.filter(board_filter([key], user_id)).order_by(
+            '-timestamp_modified').values_list('timestamp_modified', flat=True).first()
+        choices[key] = dict(name=label, kind='board', latest=stamp or 0)
     return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 
 
@@ -182,6 +216,6 @@ def _feed(params):
 @require_safe
 def feed(request):
     try:
-        return JsonResponse(_feed(request.GET))
+        return JsonResponse(_feed(request.GET, request.user.pk))
     except ValueError:
         return JsonResponse({'error': 'Invalid selection or turn unavailable'}, status=400)

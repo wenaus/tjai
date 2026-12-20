@@ -14,7 +14,8 @@ from .models import Context, Entry, SysConfig, Tag
 
 # Text the harness writes into a user turn (a task notification, a client's own agent prompt) is not
 # Torre's words: it is recorded with role 'harness', never as his turn.
-HARNESS_PREFIXES = ('<task-notification>', '## Memory Writing Agent')
+MEMORY_JOB_PREFIX = '## Memory Writing Agent'
+HARNESS_PREFIXES = ('<task-notification>', MEMORY_JOB_PREFIX)
 
 
 def is_research_agent_turn(data):

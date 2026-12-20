@@ -60,8 +60,12 @@ def check():
         assert r.status_code == 200, r.content
         return r.json()
 
+    for role, text in [('user', '## Memory Writing Agent: Phase 2 (Consolidation)'), ('assistant', 'AUTOMATEDJOB')]:
+        dialog.record_dialog(dict(hostname='test', client='codex', session_id='background',
+            role=role, content=text, source_id=role, timestamp=timezone.now().isoformat()))
+    assert not feed(q='AUTOMATEDJOB')['turns']
     recent = feed(session='analysis')
-    assert set(recent['sessions']) == {'analysis', 'ops'}
+    assert set(recent['sessions']) == {'analysis', 'ops', '_myboard', '_tcboard'}
     assert recent['sessions']['ops']['kind'] == 'agent' and 'kind' not in recent['sessions']['analysis']
     assert recent['before'] and len(recent['turns']) == 60
     head = recent['turns'][0]['id']
@@ -145,6 +149,30 @@ def check():
     assert [p['name'] for p in people] == ['Remote', 'Reader'] and people[1]['via_ai']
     assert people == feed(q='absent')['sessions']['_teamcomms']['people']
     assert people == feed(session='ops')['sessions']['_teamcomms']['people']
+    from tjai_app.scroll_boards import project, TC_URL
+    from tjai_app.models import Entry
+    assert b'name="scroll-board"' in html and b'data-csrf=""' not in html
+    def save(**fields):
+        return client.post('/scroll/board', fields, content_type='application/json')
+    note = save(text='Notebook **bravo**', origin=head).json()['id']
+    assert not Entry.objects.get(pk=note).name
+    mine = feed(session='_myboard')['turns'][0]
+    assert mine['origin'] == head and mine['text'] == 'Notebook **bravo**'
+    assert feed(q='bravo', days=0)['turns'][0]['id'] == note
+    assert not feed(q='bravo', session='analysis')['turns']
+    assert [r['id'] for r in feed(session=['analysis', '_myboard'])['turns']][-1] == note
+    assert save(id=note, revision=mine['revision'], text='Edited bravo').status_code == 200
+    assert save(id=note, revision=mine['revision'], text='Stale').status_code == 409
+    assert save(text='Independent note').status_code == 200
+    assert len(feed(session='_myboard')['turns']) == 2
+    record = dict(entry_id=str(uuid.uuid4()), revision=1, created_at=timezone.now().isoformat(),
+                  state=dict(tags=['scroll-board'], status='active', content='Shared item'))
+    projected = project(TC_URL, record, 'Jane')
+    assert feed(session='_tcboard')['turns'][0]['speaker'] == 'Jane'
+    assert save(id=projected, text='Wrong destination').status_code == 404
+    client.force_login(get_user_model().objects.create_user('other'))
+    assert not feed(session='_myboard')['turns'] and not feed(q='bravo', days=0)['turns']
+    assert save(id=note, text='Other operator').status_code == 404
     connections.close_all()
     print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')
 

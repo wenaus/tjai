@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from tjai_app import views, poke_views, scroll
+from tjai_app import views, poke_views, scroll, scroll_boards
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -41,6 +41,7 @@ urlpatterns = [
     # Dashboard (protected by login)
     path("dashboard/", views.dashboard, name="dashboard"),
     path("scroll/", scroll.page, name="scroll"),
+    path("scroll/board", scroll_boards.save, name="scroll_board"),
     path("scroll/feed", scroll.feed, name="scroll_feed"),
     path("scroll/assets/<str:name>", scroll.asset, name="scroll_asset"),
     path("diary/", views.diary_page, name="diary_page"),
