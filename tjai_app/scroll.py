@@ -131,8 +131,7 @@ def _feed(params):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
         key = identify(native, host, client, context)
         choices[key].setdefault('latest', stamp)
-    show_people = TEAMCOMMS in selected or TEAMCOMMS in params.getlist('people')
-    local = sync_state().get('local_person_id') if batch or show_people else None
+    local = sync_state().get('local_person_id')
     turns = []
     for row in batch:
         data = row.data or {}
@@ -167,7 +166,7 @@ def _feed(params):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created').first()
         if last:
             choices[identify(*last[:4])]['latest'] = last[4]
-    if TEAMCOMMS in choices and show_people:
+    if TEAMCOMMS in choices:
         choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
     return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 

@@ -142,7 +142,8 @@ def check():
     assert not feed(session='_teamcomms', after=shared['id'])['turns']
     people = feed(session='_teamcomms', q='Calibration')['sessions']['_teamcomms']['people']
     assert [p['name'] for p in people] == ['Remote', 'Reader'] and people[1]['via_ai']
-    assert people == feed(q='absent', people='_teamcomms')['sessions']['_teamcomms']['people']
+    assert people == feed(q='absent')['sessions']['_teamcomms']['people']
+    assert people == feed(session='ops')['sessions']['_teamcomms']['people']
     connections.close_all()
     print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')
 

@@ -28,15 +28,16 @@ remove it. **All** clears pins and interleaves all sessions.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
 
-Select **TeamComms** to read the sent and received messages and shared
-transcripts imported into TJAI. Pin it to interleave that traffic with a
+On the **TeamComms** row, select **All** to read the sent and received
+messages and shared transcripts imported into TJAI. Double-click **All**
+to pin it and interleave that traffic with a
 prompt session. The personal connector checks for new material every minute.
 The button stays available even when recent activity is all personal dialog.
 Message headers show the audience and topic when available. **Shared dialog**
 identifies transcript turns. Older local captures without a corresponding
 TeamComms import remain in their original dialog.
 
-When **TeamComms** is selected or pinned, **People last week** shows who
+**Active this week** stays visible alongside TeamComms and shows who
 contributed directly or through their AI in the past seven days, most recent
 first. Click a name to open that person's latest contribution. Receiving
 a message alone does not count as activity. Scroll omits automatic **AI Hi**
