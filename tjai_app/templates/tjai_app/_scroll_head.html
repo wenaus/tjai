@@ -1,4 +1,4 @@
-<meta name="scroll-board" content="{{ board_write }}" data-csrf="{{ csrf_token }}" data-team="{{ team_board }}">
+<meta name="scroll-board" content="{{ board_write }}" data-seen="{% url 'scroll_seen' %}" data-csrf="{{ csrf_token }}" data-team="{{ team_board }}">
 <link rel="icon" type="image/svg+xml" href="/tjai/static/tjai/favicon.svg">
 <link rel="stylesheet" href="/tjai/static/tjai/menu.css">
 <style nonce="{{ menu_nonce }}">

@@ -13,7 +13,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from teamcomms.ui import scroll
-from .scroll_boards import BOARDS, MY, TC, TC_URL, board_filter, board_turn
+from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn
+from .scroll_seen import highlight
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
 from .dialog import MEMORY_JOB_PREFIX
@@ -177,7 +178,7 @@ def _feed(params, user_id=None):
     for row in batch:
         data = row.data or {}
         if data.get('scroll_board') in BOARDS:
-            turns.append(board_turn(row))
+            turns.append(board_turn(row, user_id))
             continue
         who = dialog_attribution(data, local)
         speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
@@ -216,6 +217,9 @@ def _feed(params, user_id=None):
         stamp = Entry.objects.filter(board_filter([key], user_id)).order_by(
             '-timestamp_modified').values_list('timestamp_modified', flat=True).first()
         choices[key] = dict(name=label, kind='board', latest=stamp or 0)
+    if user_id is not None:
+        board_links(turns, user_id)
+        highlight(user_id, choices, turns)
     return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 
 

@@ -156,7 +156,13 @@ def check():
         return client.post('/scroll/board', fields, content_type='application/json')
     note = save(text='Notebook **bravo**', origin=head).json()['id']
     assert not Entry.objects.get(pk=note).name
+    assert next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)['boardLinks'] == [{'id':note, 'board':'_myboard'}]
     mine = feed(session='_myboard')['turns'][0]
+    def read(turn):
+        return client.post('/scroll/seen', {turn['id']:turn['unread']}, content_type='application/json')
+    assert mine['unread'] and feed(session='ops')['sessions']['_myboard']['unread'] == 1
+    assert read(mine).status_code == 200
+    assert 'unread' not in feed(session='_myboard')['turns'][0]
     assert mine['origin'] == head and mine['text'] == 'Notebook **bravo**'
     assert feed(q='bravo', days=0)['turns'][0]['id'] == note
     assert not feed(q='bravo', session='analysis')['turns']
@@ -164,10 +170,19 @@ def check():
     assert save(id=note, revision=mine['revision'], text='Edited bravo').status_code == 200
     assert save(id=note, revision=mine['revision'], text='Stale').status_code == 409
     assert save(text='Independent note').status_code == 200
-    assert len(feed(session='_myboard')['turns']) == 2
+    older_note, newer_note = feed(session='_myboard')['turns']
+    assert read(newer_note).status_code == 200 and read(mine).status_code == 200
+    assert feed(session='_myboard')['sessions']['_myboard']['unread'] == 1
+    assert read(older_note).status_code == 200
+    assert 'unread' not in feed(session='_myboard')['sessions']['_myboard']
     record = dict(entry_id=str(uuid.uuid4()), revision=1, created_at=timezone.now().isoformat(),
                   state=dict(tags=['scroll-board'], status='active', content='Shared item'))
+    ref = save(teamDraft=True, origin=head, text='Shared item').json()['reference']
+    record['state']['content'] += '\n\n<!-- scroll-ref:' + ref + ' -->'
     projected = project(TC_URL, record, 'Jane')
+    tc_note = feed(session='_tcboard')['turns'][0]
+    assert tc_note['origin'] == head and tc_note['text'] == 'Shared item'
+    assert {'id':projected, 'board':'_tcboard'} in next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)['boardLinks']
     assert feed(session='_tcboard')['turns'][0]['speaker'] == 'Jane'
     edited = dict(record, revision=2, modified_at=(timezone.now()+timedelta(seconds=1)).isoformat(),
                   state=dict(record['state'], content='Edited in TC'))
@@ -178,6 +193,8 @@ def check():
     assert save(id=projected, text='Wrong destination').status_code == 404
     client.force_login(get_user_model().objects.create_user('other'))
     assert not feed(session='_myboard')['turns'] and not feed(q='bravo', days=0)['turns']
+    assert not feed(session='_tcboard')['turns'][0]['origin']
+    assert 'boardLinks' not in next(r for r in feed(session='analysis', turn=head)['turns'] if r['id'] == head)
     assert save(id=note, text='Other operator').status_code == 404
     connections.close_all()
     print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')

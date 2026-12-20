@@ -1,6 +1,7 @@
 """Whiteboard entries presented alongside dialog, never recorded as dialog."""
 from datetime import datetime
 import json
+import re
 import time
 import uuid
 
@@ -13,7 +14,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .dialog_context import TEAM_BOARD_CONTEXT
-from .models import Context, Entry, Tag
+from .models import Context, Entry, SysConfig, Tag
 
 MY = '_myboard'
 TC = '_tcboard'
@@ -36,14 +37,30 @@ def mine(request):
     return Entry.objects.filter(board_filter([MY], request.user.pk))
 
 
-def board_turn(row):
+def board_links(turns, user_id):
+    """A single lookup for all source turns in this page, including preexisting items."""
+    index = {row['id']: row for row in turns}
+    if not index:
+        return
+    links = Entry.objects.filter(board_filter(BOARDS, user_id), data__board_owner=str(user_id)).filter(
+        Q(data__board_origin__in=list(index)) | Q(data__board_parts__has_any_keys=list(index)))
+    for pk, data in links.order_by('timestamp_created', 'pk').values_list('pk', 'data'):
+        for origin in data.get('board_parts') or [data['board_origin']]:
+            if origin in index:
+                index[origin].setdefault('boardLinks', []).append({'id': pk, 'board': data['scroll_board']})
+
+
+def board_turn(row, user_id):
     data = row.data
     key = data['scroll_board']
     href = (reverse('entry_detail', args=[row.pk]) if key == MY else
             f"{TC_URL}/entries/{data['tc_entry']}")
+    own = data.get('board_owner') == str(user_id)
     return dict(id=row.pk, time=row.timestamp_created, session=key, role='note',
                 speaker=data.get('board_author', 'Me'), text=row.content,
-                origin=data.get('board_origin'), originBoard=data.get('origin_board'), href=href, revision=row.timestamp_modified)
+                origin=data.get('board_origin') if own else None,
+                originBoard=data.get('origin_board') if own else None,
+                href=href, revision=row.timestamp_modified)
 
 
 @login_required
@@ -74,11 +91,23 @@ def save(request):
             data = {'scroll_board': MY, 'board_owner': str(request.user.pk)}
             if body.get('origin'):
                 origin = str(uuid.UUID(body['origin']))
-                if not dialog_rows().filter(pk=origin).exists():
-                    if not Entry.objects.filter(board_filter([TC], request.user.pk), pk=origin).exists():
+                parts = body.get('parts', [origin])
+                if not isinstance(parts, list) or not 1 <= len(parts) <= 500 or origin not in parts:
+                    raise ValueError
+                ids = {str(uuid.UUID(part)) for part in parts}
+                if dialog_rows().filter(pk__in=ids).count() != len(ids):
+                    allowed = MY if body.get('teamDraft') else TC
+                    if len(ids) != 1 or not Entry.objects.filter(board_filter([allowed], request.user.pk), pk=origin).exists():
                         raise ValueError
-                    data['origin_board'] = TC
+                    data['origin_board'] = allowed
                 data['board_origin'] = origin
+                if len(ids) > 1:
+                    data['board_parts'] = sorted(ids)
+            if body.get('teamDraft'):
+                # The random reference crosses the boundary. The source IDs stay here.
+                token = str(uuid.uuid4())
+                SysConfig.objects.create(key='scroll_draft_' + token, value=json.dumps(data), timestamp_modified=now)
+                return JsonResponse({'reference': token})
             row = Entry.objects.create(id=str(uuid.uuid7()), kind='memory', content=content,
                                        data=data, timestamp_created=now, timestamp_modified=now)
             Tag.objects.create(tag_name=TAG, entry=row)
@@ -98,9 +127,21 @@ def project(source, entry, author):
     data = dict(scroll_board=TC, tc_entry=identity, tc_revision=entry['revision'], board_author=author)
     title = state.get('title') or ''
     content = state['content']
+    marker = re.search(r'\n\n<!-- scroll-ref:([0-9a-f-]{36}) -->\s*$', content)
+    reference = (state.get('metadata') or {}).get('scroll_ref') or (marker[1] if marker else None)
+    if marker:
+        content = content[:marker.start()]
     if title and not content.startswith(title):
         content = title + '\n\n' + content
     with transaction.atomic():
+        previous = Entry.objects.filter(pk=pk).values_list('data', flat=True).first() or {}
+        if previous.get('board_owner'):
+            data.update({k: v for k, v in previous.items() if k.startswith('board_') and k != 'board_author'})
+        elif isinstance(reference, str) and re.fullmatch('[0-9a-f-]{36}', reference):
+            pending = SysConfig.objects.select_for_update().filter(key='scroll_draft_' + reference).first()
+            if pending:
+                data.update({k: v for k, v in json.loads(pending.value).items() if k.startswith('board_')})
+                pending.delete()
         context, _ = Context.objects.get_or_create(name=TEAM_BOARD_CONTEXT, defaults={
             'title': 'TC board', 'timestamp_created': stamp, 'timestamp_modified': stamp})
         row, created = Entry.objects.update_or_create(pk=pk, defaults=dict(
