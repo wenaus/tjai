@@ -23,14 +23,18 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 
 **Scroll** beside **Dialog** opens a separate live view at `/scroll/`. Select
 one or more session names to follow their conversations across restarts.
+The most recently active sessions appear first. The age beside each name
+measures time since the latest dialog turn across restarts.
 **Distilled** folds routine updates, including new Codex progress messages.
 Older recordings lack the progress flag, so only some short updates are
 recognized. Expand a group or choose **All** to read the original turns.
-The **Links** row collects URLs from the loaded, unfiltered turns.
+**Links in dialog** collects URLs automatically from the loaded turns outside
+filtered groups. Each URL appears once, most recent mention first. Hover
+over a link to see its speaker, session, time and destination.
 
 Search uses the dialog full-text index across the selected sessions.
 **Context** shows the surrounding turns, **Entry** opens the TJAI record
-and **Link** gives a URL to the turn in context. **Live** returns to the
+and **Copy link** copies a URL to the turn in context. **Live** returns to the
 latest turns. Scrolling up pauses automatic scrolling.
 
 The TeamComms browser reads the login-protected TJAI feed at `/scroll/feed`.

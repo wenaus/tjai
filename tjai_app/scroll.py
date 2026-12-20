@@ -58,12 +58,15 @@ def _feed(params):
         Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
     rows = base.only('id', 'data', 'content', 'timestamp_created')
     names, groups = _sessions(int(time.monotonic() // 60))
-    if selected:
-        ids = {native for key in selected for native in groups.get(key, [key])}
+    def session_filter(keys):
+        ids = {native for key in keys for native in groups.get(key, [key])}
         match = Q(data__session_id__in=list(ids))
-        if '_other' in selected:
+        if '_other' in keys:
             match |= Q(data__session_id='') | Q(data__session_id=None) | Q(data__session_id__isnull=True)
-        rows = rows.filter(match)
+        return match
+
+    if selected:
+        rows = rows.filter(session_filter(selected))
     if q:
         rows = rows.filter(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
     batch, before, after = scroll.window(rows, params, timestamp='timestamp_created')
@@ -76,10 +79,13 @@ def _feed(params):
         choices.setdefault(key, {'name': label, 'host': host or ''})
         return key
 
-    if not params.get('before') and not params.get('after'):
-        for fields in base.order_by('-timestamp_created').values_list(
-                'data__session_id', 'data__hostname', 'data__client')[:240]:
-            identify(*fields)
+    # Every live poll carries activity for other sessions too. Heartbeats do
+    # not count, and reading history must never reset the last turn time.
+    newest = base.order_by('-timestamp_created', '-id')
+    for native, host, client, stamp in newest.values_list(
+            'data__session_id', 'data__hostname', 'data__client', 'timestamp_created')[:240]:
+        key = identify(native, host, client)
+        choices[key].setdefault('latest', stamp)
     local = sync_state().get('local_person_id') if batch else None
     turns = []
     for row in batch:
@@ -91,6 +97,14 @@ def _feed(params):
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
                           speaker=who['speaker'], text=row.content,
                           href=reverse('entry_detail', args=[ref])))
+    # A search or direct link may reach sessions outside the recent window.
+    for key in set(choices).union(selected):
+        if 'latest' in choices.get(key, {}):
+            continue
+        last = newest.filter(session_filter([key])).values_list(
+            'data__session_id', 'data__hostname', 'data__client', 'timestamp_created').first()
+        if last:
+            choices[identify(*last[:3])]['latest'] = last[3]
     return dict(turns=turns, sessions=choices, before=before, after=after)
 
 

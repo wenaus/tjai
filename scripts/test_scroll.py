@@ -58,6 +58,10 @@ def check():
     all_rows = older['turns'] + recent['turns']
     assert len({r['id'] for r in all_rows}) == len(all_rows) == 67
     assert all(r['session'] == 'analysis' for r in all_rows)
+    latest = recent['turns'][-1]['time']
+    assert older['sessions']['analysis']['latest'] == latest
+    assert feed(q='Example 51')['sessions']['analysis']['latest'] == latest
+    assert feed(after=recent['turns'][-1]['id'])['sessions']['ops']['latest'] == latest
     assert not feed(q='Excluded')['turns']
     hit, = feed(q='Example 51')['turns']
     assert hit['phase'] == 'commentary'
