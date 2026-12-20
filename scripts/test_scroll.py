@@ -84,6 +84,44 @@ def check():
     assert hit in feed(turn=hit['id'])['turns']
     assert client.get('/scroll/feed', {'turn':hit['id'], 'session':'ops'}).status_code == 400
     assert not feed(after=feed()['turns'][-1]['id'])['turns']
+
+    from tjai_app.teamcomms_dialog import project_message
+    from tjai_app.teamcomms_transcript import project_event
+    from tjai_app.dialog_context import DIALOG_TAG, CURRENT_DIALOG_CONTEXT
+    from tjai_app.models import Entry, Tag
+
+    source = 'https://test.invalid'
+    owner, author = str(uuid.uuid4()), str(uuid.uuid4())
+    agent = dict(participant_id=author, participant_name='Remote', participant_kind='ai')
+    recipient = dict(participant_id=owner, participant_name='Reader', participant_kind='human')
+    message = dict(message_id=str(uuid.uuid4()), author_id=author, content='Calibration news',
+                   topic='Tracking', created_at=timezone.now().isoformat(),
+                   audience={}, publication_snapshot={}, viewer_relation={'received': True})
+    # A local capture of the same message must not produce a second result.
+    echo = Entry.objects.create(id=str(uuid.uuid4()), context_id=CURRENT_DIALOG_CONTEXT,
+        content='Calibration news', kind='memory', timestamp_created=latest, timestamp_modified=latest,
+        data=dict(role='peer', peer_source='teamcomms', message_id=message['message_id'], session_id='0'))
+    Tag.objects.create(entry=echo, tag_name=DIALOG_TAG)
+    assert project_message(source, message, agent, [recipient])
+    assert not project_message(source, message, agent, [recipient])
+    event = dict(event_id=1, role='assistant', content='Shared transcript', content_length=17,
+                 participant_id=author, attribution=dict(recorder_id=author, participant_id=author),
+                 native_id='0', session_id=str(uuid.uuid4()), source_id='1', source_sequence=1,
+                 host='remote', client='codex', phase='final', occurred_at=timezone.now().isoformat())
+    assert project_event(source, event, {author:agent}, owner)
+    tc = feed(session='_teamcomms')
+    assert tc['sessions']['_teamcomms']['name'] == 'TeamComms'
+    msg, shared = tc['turns']
+    assert msg['topic'] == 'Tracking' and 'Reader' in msg['audience'] and msg['ai_peer']
+    assert shared['source'] == 'Shared dialog'
+    assert [r['session'] for r in tc['turns']] == ['_teamcomms'] * 2
+    assert feed(session='_teamcomms', q='Calibration')['turns'] == [msg]
+    assert feed(session='_teamcomms', after=msg['id'])['turns'] == [shared]
+    assert feed(session='_teamcomms', turn=msg['id'])['turns'] == [msg, shared]
+    assert client.get('/scroll/feed', {'turn':hit['id'], 'session':'_teamcomms'}).status_code == 400
+    mixed = feed(session=['analysis', '_teamcomms'])['turns']
+    assert mixed[-2:] == [msg, shared] and len({r['id'] for r in mixed}) == len(mixed)
+    assert feed(q='Calibration')['turns'] == [msg]
     connections.close_all()
     print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')
 

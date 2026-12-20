@@ -15,9 +15,13 @@ from django.views.decorators.http import require_safe
 from teamcomms.ui import scroll
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
+from .dialog_context import TEAMCOMMS_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution, dialog_population, sync_state
 from .models import Entry
 from .services import fts_normalize
+
+
+TEAMCOMMS = '_teamcomms'
 
 
 @login_required
@@ -63,13 +67,18 @@ def _feed(params):
     selected, q = scroll.filters(params)
     base = dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
         Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
-    rows = base.only('id', 'data', 'content', 'timestamp_created')
+    rows = base.only('id', 'context_id', 'data', 'content', 'timestamp_created')
     names, groups = _sessions(int(time.monotonic() // 60))
+
     def session_filter(keys):
-        ids = {native for key in keys for native in groups.get(key, [key])}
+        # The imported messages and shared transcript turns occupy their own
+        # context. A sender's native session ID is neither required nor unique.
+        ids = {native for key in keys if key != TEAMCOMMS for native in groups.get(key, [key])}
         match = Q(data__session_id__in=list(ids))
         if '_other' in keys:
             match |= Q(data__session_id='') | Q(data__session_id=None) | Q(data__session_id__isnull=True)
+        if TEAMCOMMS in keys:
+            match |= Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)
         return match
 
     if selected:
@@ -81,7 +90,10 @@ def _feed(params):
     batch, before, after = scroll.window(rows, params, timestamp='timestamp_created')
     choices = {}
 
-    def identify(native, host, client):
+    def identify(native, host, client, context):
+        if context == TEAMCOMMS_DIALOG_CONTEXT:
+            choices.setdefault(TEAMCOMMS, {'name': 'TeamComms', 'kind': 'teamcomms'})
+            return TEAMCOMMS
         name = names.get((native, host, client))
         key = name or native or '_other'
         label = name or (f"{client or 'Session'} {native[:6]}" if native else 'Other')
@@ -91,9 +103,9 @@ def _feed(params):
     # Every live poll carries activity for other sessions too. Heartbeats do
     # not count, and reading history must never reset the last turn time.
     newest = base.order_by('-timestamp_created', '-id')
-    for native, host, client, stamp in newest.values_list(
-            'data__session_id', 'data__hostname', 'data__client', 'timestamp_created')[:240]:
-        key = identify(native, host, client)
+    for native, host, client, context, stamp in newest.values_list(
+            'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
+        key = identify(native, host, client, context)
         choices[key].setdefault('latest', stamp)
     local = sync_state().get('local_person_id') if batch else None
     turns = []
@@ -107,25 +119,29 @@ def _feed(params):
             speaker = data.get('model') or client
             if data.get('reasoning_effort'):
                 speaker = f"{speaker} · {data['reasoning_effort']}"
-        sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'))
+        sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'), row.context_id)
         ref = data.get('entry_id') or row.pk
         author = data.get('author_identity') or data.get('peer_sender') or {}
         ai_peer = data.get('role') == 'peer' and (
             who['source'] == 'TJAI' or (author.get('participant_kind') or author.get('kind')) == 'ai')
-        turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid,
+        details = {}
+        if sid == TEAMCOMMS:
+            details = dict(audience=who.get('audience', ''), topic=data.get('topic', ''),
+                           source=who['source'])
+        turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid, **details,
                           ai_peer=ai_peer,
                           scroll_links=data.get('scroll_links') or {},
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
                           speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))
-    # A search or direct link may reach sessions outside the recent window.
-    for key in set(choices).union(selected):
+    # Keep TeamComms reachable even when the recent window is all personal dialog.
+    for key in set(choices).union(selected, [TEAMCOMMS]):
         if 'latest' in choices.get(key, {}):
             continue
         last = newest.filter(session_filter([key])).values_list(
-            'data__session_id', 'data__hostname', 'data__client', 'timestamp_created').first()
+            'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created').first()
         if last:
-            choices[identify(*last[:3])]['latest'] = last[3]
+            choices[identify(*last[:4])]['latest'] = last[4]
     return dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
 
 

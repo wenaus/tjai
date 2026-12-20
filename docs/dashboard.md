@@ -27,9 +27,19 @@ session to pin it alongside the next selection. Click a pinned session to
 remove it. **All** clears pins and interleaves all sessions.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
+
+Select **TeamComms** to read the sent and received messages and shared
+transcripts imported into TJAI. Pin it to interleave that traffic with a
+prompt session. The personal connector checks for new material every minute.
+The button stays available even when recent activity is all personal dialog.
+Message headers show the audience and topic when available. **Shared dialog**
+identifies transcript turns. Older local captures without a corresponding
+TeamComms import remain in their original dialog.
+
 Assistant turns show the model and effort recorded for that turn. When
 the model is missing, the speaker label uses the client name.
-**Distilled** folds AI peer messages and recognizes some short progress
+**Distilled** keeps TeamComms messages visible when you select or pin
+**TeamComms**. Elsewhere it folds AI peer messages. It recognizes short progress
 updates by their wording. Codex records answers during work as well as
 progress updates under `commentary`. That phase alone never hides a reply.
 Messages from the same human in one session join into one
@@ -47,16 +57,21 @@ selections. The browser checks each destination against the turn. Turn
 **Distilled** off for all links. Hover for speaker, session, time and URL.
 
 Search uses the dialog full-text index across the selected sessions.
-**Context** shows surrounding turns. **Entry** opens the TJAI record and
+**Any** includes TeamComms and all personal sessions. The default window
+is 24 hours. Set days to **0** to search the entire history. **Go here**
+shows surrounding turns. **Entry** opens the TJAI record and
 **copy_link** copies its URL. For a paragraph the record is the first turn
 unless a direct link selected another. **copy_text** copies the original
 Markdown of the turn or joined messages. **copy_scrollpoint** copies a link
-into the conversation in Scroll. **Live** returns to the
+into the conversation in Scroll. **Copy all** copies the loaded dialog
+as Markdown, including full previews and omitting hidden turns.
+**Live** returns to the
 latest turns. Scrolling up pauses automatic scrolling. Returning to the
 bottom of the list resumes it. Approaching either end loads more turns
 automatically and keeps the current turn in place.
 
-**Back** and **Forward** follow browser history. To resume reading after a
+**Back** and **Forward** follow browser history. Hold either button to
+choose a destination from the list. To resume reading after a
 visit to **Live**, choose **Back**. Save the page URL to return to the same
 turn and offset, including the search, session selection, display settings
 and expanded turns and groups. A live URL opens at the latest turns.
