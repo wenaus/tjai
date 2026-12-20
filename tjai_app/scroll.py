@@ -103,7 +103,11 @@ def _feed(params):
             speaker = {'codex': 'Codex', 'claude-code': 'Claude', 'claude': 'Claude'}.get(speaker, speaker)
         sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'))
         ref = data.get('entry_id') or row.pk
+        author = data.get('author_identity') or data.get('peer_sender') or {}
+        ai_peer = data.get('role') == 'peer' and (
+            who['source'] == 'TJAI' or (author.get('participant_kind') or author.get('kind')) == 'ai')
         turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid,
+                          ai_peer=ai_peer,
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
                           speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))

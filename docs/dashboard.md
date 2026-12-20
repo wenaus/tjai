@@ -25,9 +25,12 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 one or more session names to follow their conversations across restarts.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
-**Distilled** folds routine updates, including new Codex progress messages.
+**Distilled** folds AI peer messages and routine updates, including new Codex progress messages.
 Older recordings lack the progress flag, so only some short updates are
-recognized. Expand a group or turn **Distilled** off to read the original turns.
+recognized. Messages from the same human in one session join into one
+paragraph across filtered turns when consecutive messages are at most five
+minutes apart. Click the filtered count to see the original sequence.
+Turn **Distilled** off to see each turn separately.
 Previews and expanded turns use the TeamComms Entries Markdown renderer.
 Click a link to open it or the surrounding text to expand or collapse a turn.
 **Links in dialog** collects URLs automatically from the loaded turns outside
@@ -35,8 +38,11 @@ filtered groups. Each URL appears once, most recent mention first. Hover
 over a link to see its speaker, session, time and destination.
 
 Search uses the dialog full-text index across the selected sessions.
-**Context** shows the surrounding turns, **Entry** opens the TJAI record
-and **Copy link** copies a URL to the turn in context. **Live** returns to the
+**Context** shows surrounding turns. **Entry** opens the TJAI record and
+**copy_link** copies its URL. For a paragraph the record is the first turn
+unless a direct link selected another. **copy_text** copies the original
+Markdown of the turn or joined messages. **copy_scrollpoint** copies a link
+into the conversation in Scroll. **Live** returns to the
 latest turns. Scrolling up pauses automatic scrolling. Returning to the
 bottom of the list resumes it. Approaching either end loads more turns
 automatically and keeps the current turn in place.
