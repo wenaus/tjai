@@ -19,6 +19,26 @@ The same template renders four modes. The Django `dashboard` view sets three boo
 
 The view redirects `?status=archive` to `?view=archive` so a status filter for archived entries lands in archive mode.
 
+## Scroll
+
+**Scroll** beside **Dialog** opens a separate live view at `/scroll/`. Select
+one or more session names to follow their conversations across restarts.
+**Distilled** folds routine updates, including new Codex progress messages.
+Older recordings lack the progress flag, so only some short updates are
+recognized. Expand a group or choose **All** to read the original turns.
+The **Links** row collects URLs from the loaded, unfiltered turns.
+
+Search uses the dialog full-text index across the selected sessions.
+**Context** shows the surrounding turns, **Entry** opens the TJAI record
+and **Link** gives a URL to the turn in context. **Live** returns to the
+latest turns. Scrolling up pauses automatic scrolling.
+
+The TeamComms browser reads the login-protected TJAI feed at `/scroll/feed`.
+Dialog stays in TJAI. The feed uses Dialog's deduplication, omits internal
+thinking records and orders by turn time with the entry ID as a tiebreaker.
+Migration 0036 builds indexes for that order across all sessions and within
+a session. The browser remembers session and display preferences locally.
+
 ## Layout
 
 Two panels side by side (`.container` flexbox):

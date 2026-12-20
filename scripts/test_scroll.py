@@ -1,0 +1,84 @@
+"""Check the personal Scroll adapter against a private temporary PostgreSQL database."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import uuid
+
+
+def check():
+    import django
+    django.setup()
+    from django.core.management import call_command
+    from django.db import connections
+    from django.test import Client
+    from django.contrib.auth import get_user_model
+    from tjai_app import dialog
+    from tjai_app.comms_models import LLMSession
+    from django.utils import timezone
+
+    with connections['default'].cursor() as cursor:
+        cursor.execute('SHOW unix_socket_directories')
+        assert cursor.fetchone()[0] == os.environ['PGHOST']
+    # 0013 already creates the GIN index that 0014 adds to the model state.
+    call_command('migrate', 'tjai_app', '0013', interactive=False, verbosity=0)
+    call_command('migrate', 'tjai_app', '0014', fake=True, interactive=False, verbosity=0)
+    call_command('migrate', interactive=False, verbosity=0)
+    call_command('makemigrations', 'tjai_app', check=True, dry_run=True, verbosity=0)
+    client = Client()
+    assert client.get('/scroll/feed').status_code == 302
+    client.force_login(get_user_model().objects.create_user('reader'))
+    html = client.get('/scroll/').content
+    assert b'/tjai/scroll/feed' in html and b'/tjai/scroll/assets/scroll.js' in html
+    assert client.get('/scroll/assets/scroll.js').status_code == 200
+
+    for i in range(3):
+        LLMSession.objects.create(id=str(uuid.uuid4()), native_id=str(i), host='test',
+            client='codex', name='analysis' if i < 2 else 'ops', last_seen=timezone.now())
+    for i in range(100):
+        dialog.record_dialog(dict(hostname='test', client='codex', session_id=str(i % 3),
+            role='assistant', phase='commentary' if i == 51 else 'final', content=f'Example {i}',
+            source_id=str(i), timestamp=f'2026-12-17T12:{i//2:02d}:00Z'))
+
+    dialog.record_dialog(dict(hostname='test', client='codex', session_id='0',
+        role='assistant', content_type='thinking', content='Excluded record', source_id='100'))
+
+    def feed(**fields):
+        r = client.get('/scroll/feed', fields)
+        assert r.status_code == 200, r.content
+        return r.json()
+
+    recent = feed(session='analysis')
+    assert recent['before'] and len(recent['turns']) == 60
+    head = recent['turns'][0]['id']
+    older = feed(session='analysis', before=head)
+    all_rows = older['turns'] + recent['turns']
+    assert len({r['id'] for r in all_rows}) == len(all_rows) == 67
+    assert all(r['session'] == 'analysis' for r in all_rows)
+    assert not feed(q='Excluded')['turns']
+    hit, = feed(q='Example 51')['turns']
+    assert hit['phase'] == 'commentary'
+    assert hit in feed(turn=hit['id'])['turns']
+    assert client.get('/scroll/feed', {'turn':hit['id'], 'session':'ops'}).status_code == 400
+    assert not feed(after=feed()['turns'][-1]['id'])['turns']
+    connections.close_all()
+    print('PASS migrations, login, mounted assets, grouped sessions, timestamp ties, search and context')
+
+
+if __name__ == '__main__':
+    bindir = Path(subprocess.check_output(['pg_config', '--bindir'], text=True).strip())
+    with tempfile.TemporaryDirectory(prefix='tjai-scroll-') as tmp:
+        root = Path(tmp)
+        data = root / 'db'
+        os.environ.update(DJANGO_DATABASE_URL='postgresql:///postgres',
+            PGHOST=tmp, DJANGO_SETTINGS_MODULE='tjai_project.settings.base',
+            DJANGO_ALLOWED_HOSTS='testserver', DJANGO_FORCE_SCRIPT_NAME='/tjai')
+        subprocess.run([bindir/'initdb', '-D', data, '--auth=trust', '--no-locale', '-E', 'UTF8'],
+                       check=True, stdout=subprocess.DEVNULL)
+        ctl = [bindir/'pg_ctl', '-D', data, '-w']
+        subprocess.run([*ctl, '-l', root/'postgres.log', '-o', f"-k {tmp} -c listen_addresses=''", 'start'],
+                       check=True, stdout=subprocess.DEVNULL)
+        try:
+            check()
+        finally:
+            subprocess.run([*ctl, '-m', 'fast', 'stop'], check=True, stdout=subprocess.DEVNULL)

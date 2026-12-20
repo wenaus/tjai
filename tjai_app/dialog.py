@@ -81,6 +81,8 @@ def record_dialog(data):
         entry_data["source_timestamp"] = source_timestamp
     if data.get("content_type"):
         entry_data["content_type"] = data["content_type"]
+    if role == "assistant" and data.get("phase") in ("commentary", "final"):
+        entry_data["phase"] = data["phase"]
     if role == "user" and content.startswith(HARNESS_PREFIXES):
         entry_data["role"] = "harness"
     if peer_data:

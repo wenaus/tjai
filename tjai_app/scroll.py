@@ -1,0 +1,102 @@
+"""Personal dialog source for the TeamComms scroll. Reads only the TJAI database."""
+from functools import lru_cache
+import time
+
+from django.contrib.auth.decorators import login_required
+from django.contrib.postgres.search import SearchQuery
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_safe
+
+from teamcomms.ui import scroll
+from .comms_models import LLMSession
+from .dialog_people import dialog_attribution, dialog_population, sync_state
+from .models import Entry
+from .services import fts_normalize
+
+
+@login_required
+@never_cache
+@require_safe
+def page(request):
+    response = HttpResponse(scroll.page(
+        feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
+        home=reverse('dashboard') + '?view=dialog', title='TJAI'))
+    response['Referrer-Policy'] = 'same-origin'
+    response['Content-Security-Policy'] = "default-src 'self'; object-src 'none'; base-uri 'none'"
+    return response
+
+
+@login_required
+@require_safe
+def asset(request, name):
+    if name not in ('scroll.js', 'scroll.css'):
+        raise Http404
+    return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
+                        headers={'Cache-Control': 'private, no-cache'})
+
+
+@lru_cache(maxsize=1)
+def _sessions(minute):
+    # Reusing a session name after a restart keeps the conversation together.
+    by_key, by_name = {}, {}
+    for native, host, client, name in LLMSession.objects.order_by('-last_seen').values_list(
+            'native_id', 'host', 'client', 'name'):
+        if native and name:
+            by_key.setdefault((native, host, client), name)
+            by_name.setdefault(name, []).append(native)
+    return by_key, by_name
+
+
+def _feed(params):
+    selected, q = scroll.filters(params)
+    base = dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
+        Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
+    rows = base.only('id', 'data', 'content', 'timestamp_created')
+    names, groups = _sessions(int(time.monotonic() // 60))
+    if selected:
+        ids = {native for key in selected for native in groups.get(key, [key])}
+        match = Q(data__session_id__in=list(ids))
+        if '_other' in selected:
+            match |= Q(data__session_id='') | Q(data__session_id=None) | Q(data__session_id__isnull=True)
+        rows = rows.filter(match)
+    if q:
+        rows = rows.filter(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
+    batch, before, after = scroll.window(rows, params, timestamp='timestamp_created')
+    choices = {}
+
+    def identify(native, host, client):
+        name = names.get((native, host, client))
+        key = name or native or '_other'
+        label = name or (f"{client or 'Session'} {native[:6]}" if native else 'Other')
+        choices.setdefault(key, {'name': label, 'host': host or ''})
+        return key
+
+    if not params.get('before') and not params.get('after'):
+        for fields in base.order_by('-timestamp_created').values_list(
+                'data__session_id', 'data__hostname', 'data__client')[:240]:
+            identify(*fields)
+    local = sync_state().get('local_person_id') if batch else None
+    turns = []
+    for row in batch:
+        data = row.data or {}
+        who = dialog_attribution(data, local)
+        sid = identify(data.get('session_id'), data.get('hostname'), data.get('client'))
+        ref = data.get('entry_id') or row.pk
+        turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid,
+                          role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
+                          speaker=who['speaker'], text=row.content,
+                          href=reverse('entry_detail', args=[ref])))
+    return dict(turns=turns, sessions=choices, before=before, after=after)
+
+
+@login_required
+@never_cache
+@require_safe
+def feed(request):
+    try:
+        return JsonResponse(_feed(request.GET))
+    except ValueError:
+        return JsonResponse({'error': 'Invalid selection or turn unavailable'}, status=400)

@@ -152,6 +152,10 @@ class Entry(models.Model):
                 KeyTransform('hostname', 'data'), models.F('timestamp_modified'),
                 name='idx_entries_dialog_machine', condition=DIALOG_SHOWN,
             ),
+            models.Index(fields=['timestamp_created', 'id'],
+                         name='idx_dialog_turn_time', condition=DIALOG_SHOWN),
+            models.Index(KeyTransform('session_id', 'data'), models.F('timestamp_created'), models.F('id'),
+                         name='idx_dialog_session_time', condition=DIALOG_SHOWN),
             models.Index(
                 fields=['timestamp_modified'], name='idx_entries_dialog_people',
                 condition=DIALOG_SHOWN & models.Q(data__has_key='dialog_people'),
