@@ -22,7 +22,9 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 ## Scroll
 
 **Scroll** beside **Dialog** opens a separate live view at `/scroll/`. Select
-one or more session names to follow their conversations across restarts.
+one session name to follow its conversation across restarts. Double-click a
+session to pin it alongside the next selection. Click a pinned session to
+remove it. **All** clears pins and interleaves all sessions.
 The most recently active sessions appear first. The age beside each name
 measures time since the latest dialog turn across restarts.
 Assistant turns show the model and effort recorded for that turn. When
