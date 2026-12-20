@@ -22,6 +22,11 @@ records leave the live list but retain their URLs and version history.
 Cancel discards unsaved form edits and returns to the saved item, or to the
 list when adding a new item.
 
+Press Return in Response or choose **Comment** to add a dated comment.
+Comments appear in order on the card and leave the decision, group and
+return date unchanged. Choose **Approve** explicitly to approve. The other
+action buttons still take an optional response with the action.
+
 ## Keep maintenance
 
 Keep is ordered oldest first and shows time retained, plus entries and exits
@@ -38,8 +43,10 @@ is installed.
 session-start read: one line per item with its group, title, owner and item
 URL, attention first. An item is read in full before a session acts on it or
 explains it. `save_poke` creates or updates one item;
-updates require its current `modified_ts`. `poke_action` promotes, retains,
-defers, approves, picks up, completes, dismisses or reopens an item. Actions
+updates require its current `modified_ts`. `poke_action` with `action="comment"`
+appends the nonempty `answer` to `comments` with its source and timestamp.
+The other actions promote, retain, defer, approve, pick up, complete, dismiss
+or reopen an item. Actions
 also require the current revision, so concurrent sessions cannot overwrite
 another decision. An LLM recording approval cites the original human dialog
 entry; a peer delivery does not qualify. Pickup requires a real open Inflight

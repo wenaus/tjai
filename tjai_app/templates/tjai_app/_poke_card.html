@@ -3,6 +3,9 @@
   <div class="explanation">{{ item.explanation_html|safe }}</div>
   <div class="refs">{% for ref in item.refs %}<a href="{{ ref.url }}" target="_blank" rel="noopener">{{ ref.label }}</a>{% endfor %}</div>
   {% if item.answer %}<p class="answer">{{ item.answer }}</p>{% endif %}
+  {% for comment in item.comments %}
+  <p class="comment"><span class="meta">{{ comment.author }} · {{ comment.when }}</span>{{ comment.text|linebreaksbr }}</p>
+  {% endfor %}
   <div class="meta"><span>{{ item.owner }}</span>
     {% if item.category == 'keep' %}<span>{{ item.keep_days }}d in Keep</span>{% else %}<span>{{ item.age_days }}d old</span>{% endif %}
     {% if item.state == 'approved' %}<span class="state">Approved · awaiting pickup</span>

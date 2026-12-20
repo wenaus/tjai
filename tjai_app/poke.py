@@ -57,6 +57,7 @@ def _payload(entry, now=None):
         'entry_id': ref, 'title': title, 'explanation': explanation.strip(),
         'owner': data['owner'], 'category': data['category'], 'group': group,
         'state': state, 'refs': data.get('refs', []), 'answer': data.get('answer', ''),
+        'comments': data.get('comments', []),
         'activity': data.get('activity', ''), 'decision_ref': data.get('decision_ref', ''),
         'defer_date': data.get('defer_date', ''),
         'modified_ts': entry.timestamp_modified,
@@ -209,10 +210,18 @@ def poke_action(entry_id, action, expected_modified_ts, answer='', until=None,
         if conflict:
             return conflict
         info, now = dict(entry.data['poke']), time.time()
-        if action not in ('attention', 'keep', 'defer', 'approve', 'pickup', 'done', 'dismiss', 'reopen'):
+        if action not in ('comment', 'attention', 'keep', 'defer', 'approve', 'pickup', 'done', 'dismiss', 'reopen'):
             return _error('Unknown poke action.')
         if info['state'] not in LIVE and action != 'reopen':
             return _error('Reopen this poke before changing it.')
+        if action == 'comment':
+            if not answer.strip():
+                return _error('Enter a comment first.')
+            comment = {'text': answer.strip(), 'at': now, 'source': source}
+            info['comments'] = [*info.get('comments', []), comment]
+            result = services._edit_entry_impl(entry.id, data={'poke': info},
+                                               source=source, locked_entry=entry)
+            return result if 'error' in result else _payload(entry)
         if action in ('done', 'dismiss') and not human and not answer.strip():
             return _error('Give the short reason this poke is completed or no longer needed.')
         if action == 'approve':

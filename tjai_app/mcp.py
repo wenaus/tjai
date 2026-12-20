@@ -1201,7 +1201,8 @@ async def poke_action(entry_id: str, action: str, expected_modified_ts: float,
                       decision_ref: str = None) -> dict:
     """Change one poke using its current modified_ts; stale changes are refused.
 
-    Actions: attention, keep, defer (until YYYY-MM-DD), approve (decision_ref
+    Use comment with nonempty answer to append a comment without changing
+    the state or decision. Other actions: attention, keep, defer (until YYYY-MM-DD), approve (decision_ref
     is the original human dialog entry), pickup (activity is an existing open
     Inflight entry), done, dismiss, reopen. Approval remains visible until
     pickup. A peer message cannot approve. Retain useful unresolved proposals;

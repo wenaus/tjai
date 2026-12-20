@@ -8,6 +8,7 @@ from django.views.decorators.http import require_http_methods
 from urllib.parse import quote
 
 from . import poke
+from .tjai_utils import fmt_datetime
 
 
 def _reference_lines(text):
@@ -28,13 +29,16 @@ def poke_page(request, entry_id=None):
         action = form.get('action')
         ref = entry_id or form.get('entry_id') or 'poke-' + slugify(form.get('title', ''))
         source = 'poke:web:' + request.user.username
-        if action == 'save':
+        if 'answer' in form:
+            # An already-open old form can send Approve or Keep on Return.
+            result = {'error': 'The response form has changed. Review your text and choose an action.'}
+        elif action == 'save':
             result = poke.save_poke(ref, form.get('title', ''), form.get('explanation', ''),
                 form.get('owner', ''), form.get('category', 'attention'),
                 _reference_lines(form.get('refs', '')), form.get('modified_ts') or None, source)
         else:
             result = poke.poke_action(ref, action, form.get('modified_ts'),
-                answer=form.get('answer', ''), until=form.get('until'),
+                answer=form.get('response', ''), until=form.get('until'),
                 activity=form.get('activity'), human=True, source=source)
         if 'error' not in result:
             return redirect(result['frame_url'])
@@ -55,5 +59,8 @@ def poke_page(request, entry_id=None):
     from .views import _linkify_rendered_html, _render_markdown
     for item in [selected] if selected else data['items']:
         item['explanation_html'] = _linkify_rendered_html(_render_markdown(item['explanation']))
+        for comment in item['comments']:
+            comment['when'] = fmt_datetime(comment['at'])
+            comment['author'] = comment['source'].removeprefix('poke:web:').removeprefix('poke:')
     return render(request, 'tjai_app/poke.html', {'selected': selected, 'data': data,
         'error': error, 'form': form, 'response_status': 409 if error else 200}, status=409 if error else 200)

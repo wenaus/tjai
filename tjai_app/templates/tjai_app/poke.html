@@ -22,6 +22,7 @@ button.primary { color:#b8df91; border-color:#66804b; } .actions { margin-top:8p
 label { display:block; margin:8px 0; } label input,label textarea { display:block; box-sizing:border-box; width:100%; }
 textarea { resize:vertical; } details { margin-top:12px; } details details { margin:8px 0; }
 .empty { color:#999; margin:6px 0; } .answer { border-left:2px solid #769e58; padding-left:8px; }
+.comment { border-left:2px solid #6992b4; padding-left:8px; overflow-wrap:anywhere; }
 form { margin:0; } .tools { margin-top:14px; } .tools input { max-width:100%; box-sizing:border-box; }
 </style>
 </head>
@@ -35,8 +36,10 @@ form { margin:0; } .tools { margin-top:14px; } .tools input { max-width:100%; bo
   {% if selected.group != 'closed' %}
   <form method="post" class="tools">
     {% csrf_token %}<input type="hidden" name="modified_ts" value="{{ selected.modified_ts|unlocalize }}">
-    <label>Response <input name="answer" maxlength="400" value="{{ form.answer }}" placeholder="Optional short answer or chosen option"></label>
+    <label>Response <input name="response" maxlength="400" value="{% firstof form.response form.answer %}" placeholder="Return saves a comment without changing status"></label>
     <div class="actions">
+    {# Return submits the first button. Keep Comment first in every live state. #}
+    <button name="action" value="comment">Comment</button>
     {% if selected.state != 'approved' %}<button name="action" value="approve" class="primary">Approve</button>{% endif %}
     {% if selected.category == 'keep' %}<button name="action" value="attention">Bring forward</button>{% else %}<button name="action" value="keep">Keep</button>{% endif %}
     <button name="action" value="done">Done</button><button name="action" value="dismiss">Dismiss</button>
