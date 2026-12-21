@@ -64,6 +64,40 @@ class TopicTest(TestCase):
             rest = self.client.get(feed, dict(query, before=first['turns'][0]['id'])).json()
             self.assertEqual(len(rest['turns']), total - 60)
 
+    def test_tag_counts(self):
+        from .scroll_tags import set_tag
+        feed = reverse('scroll_feed')
+        for i in [0, 2, 64]:
+            set_tag(self.ids[i], 'Design', True)
+        set_tag(self.ids[64], 'Decision', True)
+        set_tag(self.ids[3], 'Status', False, reader=True)
+        a = change(dict(action='create', name='Engineering'))
+        b = change(dict(action='create', name='Optics'))
+        ref = dict(url='https://example.org/chart', title='Optical test chart',
+                   topics=[a,b], turn_id=self.ids[0])
+        register([ref, dict(ref, url='https://example.org/test')])
+
+        def view(**params):
+            return self.client.get(feed, {'hours': 24, **params}).json()
+
+        all_tags = [dict(tag='Design', count=3), dict(tag='Artifact', count=1),
+                    dict(tag='Decision', count=1)]
+        page = view()
+        self.assertEqual(len(page['turns']), 60)
+        self.assertEqual(page['tagCounts'], all_tags)
+        self.assertEqual(view(before=page['turns'][0]['id'])['tagCounts'], all_tags)
+        filtered = view(tag='Decision')
+        self.assertEqual(filtered['tagCounts'], all_tags)
+        self.assertEqual(filtered['total'], 1)
+        self.assertEqual(view(session='left', tag='Design')['tagCounts'],
+                         [dict(tag='Design', count=2), dict(tag='Artifact', count=1)])
+        self.assertEqual(view(topic=a)['tagCounts'], [dict(tag='Artifact', count=1), dict(tag='Design', count=1)])
+        self.assertEqual(view(q='beacon')['tagCounts'], view(session='right')['tagCounts'])
+        self.assertEqual(view(q='nonexistent')['tagCounts'], [])
+        self.assertEqual(view(hours=1)['tagCounts'], [dict(tag='Decision', count=1), dict(tag='Design', count=1)])
+        self.client.force_login(get_user_model().objects.create_user('guest'))
+        self.assertNotIn('tagCounts', view())
+
     def test_dialog_tags(self):
         from .scroll_tags import set_tag
         from .dialog_intervals import curate
@@ -86,6 +120,8 @@ class TopicTest(TestCase):
         turn = hits('Handoff')[0]
         self.assertEqual(turn['handoff'], 'Review the test chart.')
         self.assertEqual(turn['tags'], ['Status', 'Handoff'])
+        interval = self.client.get(feed, dict(hours=24, topic=topic, interval=self.ids[32], tag='Status')).json()
+        self.assertEqual(interval['tagCounts'], [dict(tag=name, count=1) for name in ['Artifact','Handoff','Status']])
         result = self.client.post(reverse('scroll_topics'), dict(action='tag', turn=self.ids[35],
                                   tag='Status', enabled=False), content_type='application/json')
         self.assertEqual(result.status_code, 200)

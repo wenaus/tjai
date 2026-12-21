@@ -170,15 +170,19 @@ def _feed(params, user_id=None, *, personal_admin=False):
         rows = rows.filter(match)
         if additional is not None:
             additional = additional.filter(match)
-    if tag := params.get('tag'):
-        if not personal_admin or boards:
-            raise ValueError('Unavailable tag')
-        from .scroll_tags import tagged
-        rows = tagged(rows, tag)
-        additional = None
-        if 'hours' in params:
-            start, end = scroll_topics.timeline_bounds(params)
-            rows = rows.filter(timestamp_created__gte=start, timestamp_created__lt=end)
+    tag = params.get('tag')
+    if tag and (not personal_admin or boards):
+        raise ValueError('Unavailable tag')
+    if personal_admin and not boards:
+        from .scroll_tags import counts, tagged
+        scope = rows
+        bounds = scroll_topics.timeline_bounds(params) if 'hours' in params else scroll.time_bounds(params)
+        if bounds:
+            scope = scope.filter(timestamp_created__gte=bounds[0], timestamp_created__lt=bounds[1])
+        tag_counts = counts(scope)
+        if tag:
+            rows = tagged(scope, tag)
+            additional = None
     batch, before, after = scroll.window(rows, params, timestamp='timestamp_created', additional=additional)
     choices = {}
 
@@ -276,8 +280,12 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if personal_admin:
         from .scroll_tags import decorate
         decorate(turns)
+        if not boards:
+            result['tagCounts'] = tag_counts
         result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params, participants)
-        if subject and not q and not tag:
+        if tag:
+            result['total'] = next((t['count'] for t in tag_counts if t['tag'] == tag), 0)
+        elif subject and not q:
             result['total'] = result['topics']['stats']['count']
         elif not params.get('before') and not params.get('after'):
             # Count bounded views once at entry, never scan all history on a poll.
@@ -288,8 +296,6 @@ def _feed(params, user_id=None, *, personal_admin=False):
                 result['total'] = rows.filter(**window).count()
                 if additional is not None:
                     result['total'] += additional.filter(**window).count()
-            elif tag:
-                result['total'] = rows.count()
     return result
 
 

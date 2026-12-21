@@ -3,7 +3,7 @@ from collections import defaultdict
 import re
 
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F
 
 from .models import DialogTurnTag
 from .scroll_topics import lock, sources, visible
@@ -36,6 +36,17 @@ def index(turns):
 def artifact_links():
     # The registered source is authoritative even when the URL came later.
     return visible().filter(topic__products__turn=F('turn'))
+
+
+def counts(rows):
+    """Count turns before tag selection and pagination, including multi-tag turns."""
+    ids = rows.order_by().values('pk')
+    totals = dict(DialogTurnTag.objects.filter(turn__in=ids).exclude(accepted=False)
+                  .values_list('tag').annotate(n=Count('turn')))
+    # One source can have several products registered under multiple topics.
+    totals['Artifact'] = artifact_links().filter(turn__in=ids).values('turn').distinct().count()
+    return [{'tag': tag, 'count': totals[tag]}
+            for tag in sorted(TAGS, key=lambda t: (-totals.get(t, 0), t)) if totals.get(tag)]
 
 
 def tagged(rows, tag):
