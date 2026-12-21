@@ -170,6 +170,15 @@ def _feed(params, user_id=None, *, personal_admin=False):
         rows = rows.filter(match)
         if additional is not None:
             additional = additional.filter(match)
+    if tag := params.get('tag'):
+        if not personal_admin or boards:
+            raise ValueError('Unavailable tag')
+        from .scroll_tags import tagged
+        rows = tagged(rows, tag)
+        additional = None
+        if 'hours' in params:
+            start, end = scroll_topics.timeline_bounds(params)
+            rows = rows.filter(timestamp_created__gte=start, timestamp_created__lt=end)
     batch, before, after = scroll.window(rows, params, timestamp='timestamp_created', additional=additional)
     choices = {}
 
@@ -265,6 +274,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
+        from .scroll_tags import decorate
+        decorate(turns)
         result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params, participants)
     return result
 

@@ -400,6 +400,10 @@ def edit(request):
         body = json.loads(request.body)
         if not isinstance(body, dict):
             raise ValueError("Invalid action.")
+        if body.get('action') == 'tag':
+            from .scroll_tags import set_tag
+            return JsonResponse(set_tag(body.get('turn'), body.get('tag'), body.get('enabled'),
+                                        reader=True, notes=body.get('notes', '')))
         return JsonResponse({'id': change(body)})
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
@@ -504,6 +508,8 @@ def observe(days, seed, dry_run, incremental=False):
     summary = dict(turns=len(turns), new_topics=len(generated), new_links=len(additions))
     if dry_run:
         return summary
+    from .scroll_tags import index
+    index(turns)
     for ident in generated:
         new[ident].changed = now
         new[ident].save()

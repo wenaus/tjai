@@ -17,6 +17,7 @@ Available tools:
     record_dialog     - Record one visible user or assistant turn with retry identity
     get_dialog        - Get recorded human-AI dialog turns for a host/time range
     list_dialog_topics - List personal topics and a topic's curated artifacts
+    tag_dialog_turn   - Mark a useful turn or attach a private handoff for the reader
     curate_dialog_interval - Mark a substantive discussion for later reading
     register_dialog_artifacts - Title and associate deliberate references with dialog topics
     get_logs          - Read application log (AppLog) rows — agent/script/server logs
@@ -800,6 +801,23 @@ async def get_dialog(
         limit=limit, offset=offset, max_content_length=max_content_length,
     )
     return _json_text(result)
+
+
+@mcp.tool()
+async def tag_dialog_turn(turn_id: str, tag: str, notes: str = '') -> dict:
+    """Mark a recorded personal dialog turn worth returning to. Use its exact ID from get_dialog.
+
+    Choose Status for an actual report, Design for substantive alternatives or trade-offs,
+    Idea for a proposal, Decision for an agreement, Guidance for reusable instructions.
+    For Handoff supply notes written for the reader with state, checks, open issues and
+    where to resume. Use a recorded prompt if the reply does not exist yet.
+    Never include secrets or private reasoning. Artifact follows registered references.
+    """
+    from .scroll_tags import set_tag
+    try:
+        return await sync_to_async(set_tag)(turn_id, tag, True, notes=notes)
+    except ValueError as error:
+        return {'error': str(error)}
 
 
 @mcp.tool()

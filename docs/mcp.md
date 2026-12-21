@@ -60,7 +60,7 @@ Tools are registered in `tjai_app/mcp.py`:
   `get_dialog`, `list_dialog_topics`, `get_logs`, `get_capcom`, `get_bookmarks`, `search_entries`,
   `get_named_entries`, `get_entry`, `get_entry_by_entry_id`, `get_goal`,
   `get_relations`, `get_relation_graph`, `get_entry_versions`
-- Write: `record_dialog`, `curate_dialog_interval`, `register_dialog_artifacts`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
+- Write: `record_dialog`, `tag_dialog_turn`, `curate_dialog_interval`, `register_dialog_artifacts`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
   `replace_entry_content`, `replace_text_in_entry`, `inflight_item`, `save_poke`, `poke_action`,
   `replace_section_in_entry`, `append_entry_content`, `copy_calendar_entry`,
   `change_entry_kind`, `delete_entry`, `create_goal`, `create_relation`,
@@ -463,6 +463,20 @@ for exactly this reason — log reads kept dropping to `execute_sql` against the
 
 Install and registration are in
 [configuration.md → Database MCP](configuration.md#database-mcp-read-only-sql-access).
+
+### Tagging individual turns in personal Scroll
+
+Use `tag_dialog_turn(turn_id, tag)` with an exact recorded ID for material
+worth retrieving across topics. Choose Status for a substantive report,
+Design for weighing alternatives, Idea for a proposal, Decision for an
+agreement or Guidance for reusable instructions. The observer picks up
+explicit headings. Artifact follows registered sources. The reader can
+correct a tag with the + on the turn. Reader exclusions take priority.
+
+For Handoff, supply `notes` written for the reader and the next session.
+Include the current state, what was checked, open work and where to resume.
+Use a recorded prompt when the reply has yet to be recorded. Notes stay
+collapsed in the private Scroll. Keep secrets and internal reasoning out.
 
 ### Choosing intervals in personal Scroll
 

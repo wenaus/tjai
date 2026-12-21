@@ -52,6 +52,39 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_dialog_tags(self):
+        from .scroll_tags import set_tag
+        from .dialog_intervals import curate
+        status = 'Work continued.\n\nStatus at 16:25 local time:\n\n' + 'The calibration is complete. ' * 4
+        Entry.objects.filter(pk__in=[self.ids[35], self.ids[55]]).update(content=status)
+        topic = change(dict(action='create', name='Receiver'))
+        curate('Calibrate station', [topic], self.ids[32], self.ids[39])
+        register([dict(url='https://example.org/out', title='Test chart', topics=[topic], turn_id=self.ids[34])])
+        observe(7, {}, False)
+        feed = reverse('scroll_feed')
+        def hits(tag, **scope):
+            return self.client.get(feed, dict(tag=tag, **scope)).json()['turns']
+        self.assertEqual(len(hits('Status')), 2)
+        self.assertEqual([t['id'] for t in hits('Status', session='left', hours=24, topic=topic,
+                         interval=self.ids[32])], [self.ids[35]])
+        self.assertFalse(hits('Status', session='right', topic=topic, hours=24))
+        self.assertEqual(hits('Artifact', topic=topic)[0]['id'], self.ids[34])
+        self.assertFalse(hits('Artifact', session='right'))
+        set_tag(self.ids[35], 'Handoff', True, notes='Review the test chart.')
+        turn = hits('Handoff')[0]
+        self.assertEqual(turn['handoff'], 'Review the test chart.')
+        self.assertEqual(turn['tags'], ['Status', 'Handoff'])
+        result = self.client.post(reverse('scroll_topics'), dict(action='tag', turn=self.ids[35],
+                                  tag='Status', enabled=False), content_type='application/json')
+        self.assertEqual(result.status_code, 200)
+        observe(7, {}, False)
+        self.assertFalse(hits('Status', session='left'))
+        with self.assertRaises(ValueError):
+            set_tag(self.ids[35], 'Status', True)
+        self.client.force_login(get_user_model().objects.create_user('guest'))
+        self.assertEqual(self.client.get(feed, {'tag':'Handoff'}).status_code, 400)
+        self.assertFalse(any('handoff' in t or 'tags' in t for t in self.client.get(feed).json()['turns']))
+
     def test_browser_reports(self):
         from .dialog_intervals import curate
         feed = reverse('scroll_feed')

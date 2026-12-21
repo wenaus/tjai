@@ -451,6 +451,17 @@ class WrangleWorker(models.Model):
         db_table = 'wrangle_workers'
 
 
+class DialogTurnTag(models.Model):
+    """Private Scroll filters. Explicit corrections survive subsequent indexing."""
+    turn = models.CharField(max_length=36)
+    tag = models.CharField(max_length=16, db_index=True)
+    notes = models.TextField(blank=True, default='')
+    accepted = models.BooleanField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['turn', 'tag'], name='unique_dialog_turn_tag')]
+
+
 class DialogTopic(models.Model):
     """Private index for this single-user site, independent of entry tags."""
     parent = models.ForeignKey('self', null=True, blank=True, related_name='children',
