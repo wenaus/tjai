@@ -12,6 +12,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from teamcomms.ui import topics
+from teamcomms.ui.scroll import time_bounds
 from .dialog_context import CURRENT_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution
 from .models import DialogAssociation as Association, DialogTopic as Topic, SysConfig
@@ -21,7 +22,7 @@ def sources(*, boundaries=False):
     from .scroll import dialog_rows, _memory_jobs, _sessions
     minute = int(time.monotonic() // 60)
     _, groups, agents = _sessions(minute)
-    ignored = set(_memory_jobs(minute))
+    ignored = set(_memory_jobs())
     for agent in agents:
         ignored.update(groups.get(agent, []))
     roles = ['user', 'assistant', 'peer'] if boundaries else ['user', 'assistant']
@@ -42,7 +43,20 @@ def selected_rows(rows, topic):
     return rows.filter(pk__in=visible().filter(topic=topic).values('turn'))
 
 
-def describe(turns, selected, session_rows=None):
+def activity(matches, params):
+    hours = int(params.get('hours', 24))
+    if hours not in {1, 3, 6, 12, 24, 48, 72, 168, 336, 720}:
+        raise ValueError('Unknown timeline range')
+    now = (int(time.time()) // 60 + 1) * 60
+    end = min(now, max(0, int(params.get('until') or now)))
+    start, end = time_bounds(params) or (end - hours * 3600, end)
+    rows = sources().filter(timestamp_created__gte=start, timestamp_created__lt=end)
+    events = matches.filter(stamp__gte=start, stamp__lt=end, turn__in=rows.values('pk'))
+    triples = events.order_by('stamp', 'turn', 'topic_id').values_list('turn', 'stamp', 'topic_id')
+    return dict(start=start, end=end, lanes=topics.timeline(triples))
+
+
+def describe(turns, selected, session_rows=None, params=None):
     items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0)
              for t in Topic.objects.filter(discarded=False)}
     matches = visible()
@@ -64,6 +78,13 @@ def describe(turns, selected, session_rows=None):
         # Assignment and merge must still be able to introduce an existing topic.
         result['catalogue'] = [dict(id=t['id'], name=t['name']) for t in ordered]
         result['items'] = [t for t in ordered if t['count']]
+    interval = None
+    if params and 'hours' in params:
+        result['timeline'] = activity(matches, params)
+        if selected and params.get('interval'):
+            spans = result['timeline']['lanes'].get(str(selected.pk), [])
+            interval = next((span for span in spans if span['first'] == params['interval']), None)
+            result['interval'] = interval
     if selected:
         from .dialog_artifacts import products
         from .scroll import _sessions
@@ -72,6 +93,10 @@ def describe(turns, selected, session_rows=None):
         entries = selected_rows(sources(), selected)
         if session_rows is not None:
             entries = entries.filter(pk__in=session_rows.order_by().values('pk'))
+        if interval:
+            entries = entries.filter(timestamp_created__range=(interval['start'], interval['end']))
+        elif params and (bounds := time_bounds(params)):
+            entries = entries.filter(timestamp_created__gte=bounds[0], timestamp_created__lt=bounds[1])
         fields = ('pk', 'timestamp_created', 'data__session_id', 'data__hostname', 'data__client')
         rows = list(entries.order_by('-timestamp_created').values_list(*fields))
         for _, _, native, host, client in rows:
@@ -234,8 +259,13 @@ def observe(days, seed, dry_run, incremental=False):
             known.extend([name, *aliases])
     # The operator's own name recurs in handoffs between sessions.
     speaker = dialog_attribution({'role': 'user'})['speaker'].split(' · ')[0]
+    # A correction widens the matching pass, not the discovery backlog.
+    # Require fresh evidence for a new name on routine observer passes.
+    fresh = {phrase for group in groups if group.turns[-1].time >= last
+             for phrase in group.phrases} if incremental else None
     for name in topics.discover(groups, spellings, [*known, speaker]):
-        catalogue.append(Topic(name=name))
+        if fresh is None or topics.key(name) in fresh:
+            catalogue.append(Topic(name=name))
     terms, new = {}, {}
     for index, item in enumerate(catalogue, 1):
         if item.discarded:

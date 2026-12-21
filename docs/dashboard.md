@@ -372,3 +372,19 @@ selected, the row covers their combined history. All in the Topics row expands
 that list, while All in Sessions restores the full catalogue. A topic opens
 its history across sessions. To narrow that history and its references,
 select a session while the topic is open.
+
+### Time and session activity
+
+Open the time button beside Distilled to choose a recent range, move the start
+and end sliders, or enter the dates and times in local minutes. Live resumes
+the current dialog. The timeline defaults to the last day. Its arrows step
+one window at a time. The Topics control collapses it.
+
+A colored segment groups matching turns up to 20 minutes apart. Select it
+to go to the start. The first and last turns carry a tinted background.
+The bottom pinned line lists the other topics on those turns and lets you
+jump to either endpoint. The time button opens with the same minutes.
+
+The session list measures time since dialog. It excludes background memory
+jobs and sessions with only system or harness records. Service health and
+agent heartbeats are independent of this clock.

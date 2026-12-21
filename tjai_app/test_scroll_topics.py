@@ -52,6 +52,39 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_background_session_refresh(self):
+        feed = reverse('scroll_feed')
+        self.assertIn('right', self.client.get(feed).json()['sessionChoices'])
+        start = Entry.objects.get(pk=self.ids[40])
+        start.data.update(role='harness', client='codex')
+        start.content = '## Memory Writing Agent: Phase 2'
+        start.save(update_fields=['data', 'content'])
+        # The same worker handles the next poll inside the same minute.
+        fresh = self.client.get(feed).json()
+        self.assertNotIn('right', fresh['sessionChoices'])
+        self.assertFalse(any(t['session'] == 'right' for t in fresh['turns']))
+        alone = Entry.objects.get(pk=self.ids[35])
+        alone.data.update(role='harness', session_id='only-system')
+        alone.save(update_fields=['data'])
+        self.assertNotIn('only-system', self.client.get(feed).json()['sessionChoices'])
+
+    def test_timeline(self):
+        feed = reverse('scroll_feed')
+        key = change(dict(action='create', name='Signals', turn=self.ids[0]))
+        for i in [1, 2, 50, 64]:
+            change(dict(action='assign', id=key, turn=self.ids[i]))
+        secondary = change(dict(action='create', name='Beacon', turn=self.ids[1]))
+        params = dict(hours='24', topic=key, interval=self.ids[0])
+        result = self.client.get(feed, params).json()['topics']
+        self.assertEqual(len(result['timeline']['lanes'][key]), 2)
+        self.assertEqual(result['interval']['last'], self.ids[2])
+        self.assertEqual(result['interval']['topics'], [key, secondary])
+        self.assertEqual(result['stats']['count'], 3)
+        start = int(result['interval']['start'])
+        response = self.client.get(feed, dict(hours='24', start=start, until=start+70)).json()
+        self.assertEqual([t['id'] for t in response['turns']], self.ids[:2])
+        self.assertEqual(response['topics']['timeline']['lanes'][key][0]['count'], 2)
+
     def test_session_topics(self):
         feed = reverse('scroll_feed')
         shared = change(dict(action='create', name='Common', turn=self.ids[0]))

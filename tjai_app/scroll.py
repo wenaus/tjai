@@ -58,7 +58,7 @@ def page(request):
 @login_required
 @require_safe
 def asset(request, name):
-    if name not in ('scroll.js', 'scroll.css', 'topics.js'):
+    if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})
@@ -99,8 +99,7 @@ def dialog_rows():
         Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
 
 
-@lru_cache(maxsize=1)
-def _memory_jobs(minute):
+def _memory_jobs():
     # Native IDs only. A restarted interactive session may reuse a job's name.
     jobs = dialog_rows().filter(data__client='codex', data__role='harness',
         search_vector=SearchQuery('memory writing agent', config='english'),
@@ -114,7 +113,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
     # Leave earlier links and paging cursors usable even if they name a greeting.
     cursor = params.get('turn') or params.get('before') or params.get('after')
     minute = int(time.monotonic() // 60)
-    generated = Q(data__session_id__isnull=False, data__session_id__in=_memory_jobs(minute))
+    background = Q(data__session_id__isnull=False, data__session_id__in=_memory_jobs())
+    generated = background
     if params.get('turn') and base.filter(generated, pk=params['turn']).exists():
         generated = Q(pk__in=[])
     hidden = AI_HI | generated
@@ -178,7 +178,12 @@ def _feed(params, user_id=None, *, personal_admin=False):
 
     # Every live poll carries activity for other sessions too. Heartbeats do
     # not count, and reading history must never reset the last turn time.
-    newest = base.exclude(hidden).order_by('-timestamp_created', '-id')
+    # Harness and system records may be replayed in history, but cannot make
+    # a session appear or advance its activity clock. Direct links that reveal
+    # a background job must not promote it into the picker either.
+    newest = base.exclude(AI_HI | background).filter(
+        Q(data__role__in=['user', 'assistant', 'peer', 'human']) |
+        Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)).exclude(content='').order_by('-timestamp_created', '-id')
     for native, host, client, context, stamp in newest.values_list(
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
         key = identify(native, host, client, context)
@@ -228,6 +233,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created').first()
         if last:
             choices[identify(*last[:4])]['latest'] = last[4]
+    # Metadata for a loaded card is not evidence of a selectable session.
+    session_choices = sorted(key for key, info in choices.items() if 'latest' in info)
     if TEAMCOMMS in choices:
         choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
     for key, label in BOARDS.items():
@@ -238,9 +245,10 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if user_id is not None:
         board_links(turns, user_id)
         highlight(user_id, choices, turns)
-    result = dict(turns=scroll.render_turns(turns, params), sessions=choices, before=before, after=after)
+    result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
+                  before=before, after=after)
     if personal_admin:
-        result['topics'] = scroll_topics.describe(turns, subject, topic_rows)
+        result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params)
     return result
 
 
