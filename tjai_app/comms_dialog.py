@@ -19,7 +19,11 @@ from .models import Context, Entry, Tag
 
 @transaction.atomic
 def record_peer_dialog(delivery, recorded_at=None):
+    from .comms import SCROLL_SENDER
     message, recipient = delivery.message, delivery.recipient
+    if message.sender_id == SCROLL_SENDER:
+        # The operator wrote the canonical user turn before notifying the receiver.
+        return Entry.objects.get(pk=message.id)
     now = time.time()
     sender = message.sender_snapshot
     identity = json.dumps(["tjai-peer-dialog-v1", message.id, recipient.id])

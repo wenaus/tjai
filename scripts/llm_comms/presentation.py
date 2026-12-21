@@ -12,6 +12,10 @@ def envelope(text, message_id):
 
 def message_text(message):
     sender = message.get("sender") or {}
+    if sender.get("operator") and sender.get("digest"):
+        # The reference asks the receiver to verify the original user turn
+        # through get_entry. Display labels alone never authorize a prompt.
+        return f"Scroll · prompt notification\n\n{message['content']}"
     # Names are display labels only; the broker resolves identity from the reference.
     label = " · ".join(" ".join(str(value).split()) for value in (
         sender.get("name") or message["sender_id"], sender.get("host", "")) if value)

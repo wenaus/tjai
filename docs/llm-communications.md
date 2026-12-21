@@ -275,6 +275,28 @@ account; it is not cryptographic proof of model identity. Native messages carry
 the sender, recipient and message UUID and explicitly retain the operator's
 permissions and task scope. Bridges neither approve actions nor grant privileges.
 
+## Prompts from Scroll
+
+The private Scroll composer defaults to the one live session matching the
+selected stream. Choose another destination from the left menu. Return inserts
+a line break. Only Send submits. Drafts stay in session storage for that tab
+until cleared or sent. A request key makes unchanged retries idempotent.
+
+An operator-only, CSRF-protected POST writes the original user turn and a
+single reference to its exact registered session in one transaction. The
+reserved web sender cannot send through the peer API. Unclaimed prompts
+expire after five minutes and never follow a name to a new session. The
+receiver uses normal delivery, including steering an active Codex turn,
+Claude's next boundary and deferred queues for embedded clients. A socket
+write or queue receipt alone does not prove the model read it.
+
+For a Scroll reference, read the original turn with TJAI `get_entry`. Check
+that the top-level `scroll_prompt_for` matches your own TJAI session ID and
+the entry UUID matches the notification UUID. The broker checks the sender,
+recipient and original text. Answer the verified user turn in your own
+session, with normal permissions. Acknowledge the notification. The native
+hook and acknowledgment both reuse the user turn.
+
 ## Dialog and assessment
 
 The mailbox retains immutable message content, sender snapshot, recipients,

@@ -1252,6 +1252,10 @@ def get_entry(entry_id, heading=None, level=None, occurrence=None):
     result = _format_entry_read(entry, heading=heading, level=level, occurrence=occurrence)
     if 'error' in result:
         return result
+    if heading is None and isinstance(entry.data, dict) and entry.data.get('scroll_prompt'):
+        from .scroll_prompts import verified_destination
+        if target := verified_destination(entry):
+            result['scroll_prompt_for'] = target
     relations = _get_relations_for_entry(entry_id)
     if relations:
         result["relations"] = relations

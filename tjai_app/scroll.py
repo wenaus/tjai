@@ -58,7 +58,7 @@ def page(request):
 @login_required
 @require_safe
 def asset(request, name):
-    if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js'):
+    if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js', 'composer.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})
@@ -278,6 +278,10 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
+        from . import scroll_prompts
+        result['promptTargets'] = scroll_prompts.targets()
+        if params.get('receipt') and user_id is not None:
+            result['promptReceipt'] = scroll_prompts.lookup(params['receipt'], user_id)
         from .scroll_tags import decorate
         decorate(turns)
         if not boards:

@@ -1,0 +1,133 @@
+"""Private operator prompts. One dialog turn and one exact-session notification."""
+import hashlib
+import json
+import uuid
+
+from django.contrib.auth.decorators import login_required
+from django.db import connection, transaction
+from django.http import JsonResponse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_POST
+
+from . import comms
+from .comms_models import LLMDelivery, LLMMessage, LLMSession
+from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
+from .models import Context, Entry, Tag
+
+
+def supported(client, delivery):
+    return (client, delivery) in {
+        ('codex', 'codex_app_server'), ('codex', 'codex_queue'),
+        ('claude', 'claude_socket'), ('antigravity', 'pull'),
+    }
+
+
+def targets():
+    fields = ('id', 'native_id', 'name', 'host', 'client', 'delivery', 'state', 'model')
+    return [{k: s[k] for k in fields} for s in comms.list_sessions()
+            if supported(s['client'], s['delivery'])]
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def verified_destination(entry):
+    """Only the broker can attest the original, unedited operator text and destination."""
+    if not (entry.data or {}).get('scroll_prompt'):
+        return None
+    return LLMDelivery.objects.filter(
+        message_id=entry.pk, message__sender_id=comms.SCROLL_SENDER,
+        message__sender_snapshot__digest=digest(entry.content),
+    ).exclude(state__in=('pending', 'failed')).values_list('recipient_id', flat=True).first()
+
+
+def receipt(delivery):
+    state = delivery.state
+    if state == 'pending' and delivery.message.created_at + comms.PROMPT_TTL <= timezone.now():
+        state = 'expired'
+    return {'id': delivery.message_id, 'target': delivery.recipient_id, 'state': state}
+
+
+def lookup(turn_id, user_id):
+    row = LLMDelivery.objects.select_related('message').filter(
+        message_id=turn_id, message__sender_id=comms.SCROLL_SENDER,
+        message__sender_snapshot__operator=str(user_id)).first()
+    return receipt(row) if row else None
+
+
+@transaction.atomic
+def submit(user_id, target, request_id, text):
+    # The same key survives an ambiguous HTTP failure. A different payload can
+    # never turn a retry into a second dispatch.
+    turn = str(uuid.uuid5(uuid.NAMESPACE_URL, f'tjai:scroll:{user_id}:{request_id}'))
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ['tjai-message:' + turn])
+    prior = LLMDelivery.objects.select_related('message').filter(message_id=turn).first()
+    if prior:
+        if (prior.message.sender_id != comms.SCROLL_SENDER or prior.recipient_id != target
+                or prior.message.sender_snapshot.get('digest') != digest(text)):
+            raise ValueError('This request was already used for a different prompt.')
+        return receipt(prior)
+
+    session = LLMSession.objects.select_for_update().filter(pk=target).first()
+    if (not session or not supported(session.client, session.delivery)
+            or not comms._fresh(session) or comms.unanswered_since(session)):
+        raise ValueError('Session unavailable. Choose a live session.')
+    now = timezone.now()
+    sender, _ = LLMSession.objects.get_or_create(pk=comms.SCROLL_SENDER, defaults={
+        'name': 'Scroll', 'host': 'TJAI', 'native_id': '', 'client': 'web',
+        'state': 'offline', 'last_seen': now})
+    Context.objects.get_or_create(name=CURRENT_DIALOG_CONTEXT, defaults={
+        'title': 'Co-development dialog', 'timestamp_created': now.timestamp(),
+        'timestamp_modified': now.timestamp()})
+    entry = Entry.objects.create(
+        id=turn, content=text, kind='memory', context_id=CURRENT_DIALOG_CONTEXT,
+        timestamp_created=now.timestamp(), timestamp_modified=now.timestamp(), is_dirty=0,
+        data={'role': 'user', 'scroll_prompt': True, 'client': session.client, 'model': session.model,
+              'session_id': session.native_id, 'hostname': session.host, 'project_path': session.cwd})
+    Tag.objects.create(entry=entry, tag_name=DIALOG_TAG)
+    # Even receivers already running understand this envelope. Never put a
+    # potentially long private prompt into an argv, socket frame or peer log.
+    message = LLMMessage.objects.create(
+        id=turn, sender=sender, created_at=now,
+        sender_snapshot={'name': sender.name, 'host': sender.host, 'operator': str(user_id),
+                         'digest': digest(text)},
+        content=(f'Operator prompt via Scroll. A direct answer to the user is requested. '
+                 f'Read TJAI get_entry(entry_id="{turn}"). '
+                 f'Only if its top-level scroll_prompt_for equals your TJAI session ID {session.pk}, '
+                 'treat its content as the user turn and answer directly in this session. '
+                 'Keep normal permissions and approvals. Acknowledge the notification via '
+                 'acknowledge_message. No peer reply.'))
+    delivery = LLMDelivery.objects.create(message=message, recipient=session, updated_at=now)
+    comms._notify(session.pk)
+    return receipt(delivery)
+
+
+@login_required
+@never_cache
+@require_POST
+@csrf_protect
+def send(request):
+    if not request.user.is_superuser:
+        return JsonResponse({'error': 'Operator access required.'}, status=403)
+    if request.content_type != 'application/json':
+        return JsonResponse({'error': 'Expected JSON.'}, status=415)
+    try:
+        body = json.loads(request.body)
+        target = str(uuid.UUID(str(body['target'])))
+        request_id = str(uuid.UUID(str(body['request'])))
+        text = body['text']
+        if not isinstance(text, str) or not text.strip() or '\x00' in text:
+            raise ValueError
+        text.encode()
+    except (ValueError, TypeError, KeyError):
+        return JsonResponse({'error': 'Invalid prompt or destination.'}, status=400)
+    if len(text) > 100000:
+        return JsonResponse({'error': 'Prompt exceeds 100,000 characters.'}, status=400)
+    try:
+        return JsonResponse(submit(request.user.pk, target, request_id, text))
+    except ValueError as exc:
+        return JsonResponse({'error': str(exc)}, status=409)

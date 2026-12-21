@@ -19,6 +19,10 @@ from .comms_models import LLMDelivery, LLMMessage, LLMSession
 
 
 FRESH_SECONDS = 90
+# An offline mailbox identity reserved for the authenticated web composer.
+# Registered clients always have UUIDv5 IDs. No MCP caller may send as Scroll.
+SCROLL_SENDER = "c02e886b-d59a-4280-b1aa-4890c3590aaa"
+PROMPT_TTL = timedelta(minutes=5)
 SESSION_STATES = {"idle", "active", "unknown", "offline"}
 # A name that already ends in an explicit instance number is a choice, not a base to number.
 _NUMBERED_NAME_RE = re.compile(r".+-\d+$")
@@ -171,6 +175,7 @@ def _forward_stranded(session_id):
     stale = (LLMSession.objects.filter(name=row.name, host=row.host).exclude(id=row.id)
              .filter(Q(state="offline") | Q(last_seen__lt=now - timedelta(seconds=FRESH_SECONDS))))
     stranded = (LLMDelivery.objects.select_for_update()
+                .exclude(message__sender_id=SCROLL_SENDER)
                 .filter(recipient__in=stale, state="pending",
                         message__created_at__lte=F("recipient__last_seen") + timedelta(seconds=FRESH_SECONDS),
                         message__created_at__gte=now - FORWARD_WINDOW))
@@ -197,7 +202,7 @@ def heartbeat_session(session_id, state="idle", name=None, model=None, cwd=None)
     for field, value, maximum in [("name", name, 160), ("model", model, 120), ("cwd", cwd, 4096)]:
         if value is not None:
             changes[field] = _text(value, field, maximum, field == "name")
-    changed = LLMSession.objects.filter(id=_uuid(session_id)).update(**changes)
+    changed = LLMSession.objects.exclude(id=SCROLL_SENDER).filter(id=_uuid(session_id)).update(**changes)
     if not changed:
         raise ValueError("Unknown session; register first")
     _forward_stranded(_uuid(session_id))
@@ -206,7 +211,7 @@ def heartbeat_session(session_id, state="idle", name=None, model=None, cwd=None)
 
 def list_sessions(host=None, resource=None, include_offline=False, limit=100, offset=0):
     _page(limit, offset)
-    rows = LLMSession.objects.order_by("host", "name", "id")
+    rows = LLMSession.objects.exclude(id=SCROLL_SENDER).order_by("host", "name", "id")
     if host:
         rows = rows.filter(host=host)
     if resource:
@@ -264,6 +269,8 @@ def _current_recipient(recipient_id):
 @transaction.atomic
 def send_message(sender_id, content, message_id, recipient_id=None, resource=None, reply_to=None, reply_requested=False):
     sender_id, message_id = _uuid(sender_id), _uuid(message_id)
+    if sender_id == SCROLL_SENDER or (recipient_id and _uuid(recipient_id) == SCROLL_SENDER):
+        raise ValueError("The Scroll composer is not a peer session")
     content = _text(content, "content", 16000)
     if bool(recipient_id) == bool(resource):
         raise ValueError("Specify exactly one recipient_id or resource")
@@ -352,6 +359,10 @@ def record_delivery(session_id, message_id, state, detail="", claim=False):
         if state != "uncertain":
             raise ValueError("A dispatch claim must use state uncertain")
         if row.state != "pending":
+            return {"claimed": False, "state": row.state, "message_id": row.message_id}
+        if row.message.sender_id == SCROLL_SENDER and row.message.created_at + PROMPT_TTL <= timezone.now():
+            row.state, row.updated_at, row.detail = "failed", timezone.now(), "Prompt expired before dispatch"
+            row.save(update_fields=["state", "detail", "updated_at"])
             return {"claimed": False, "state": row.state, "message_id": row.message_id}
     # An adapter report arriving after a model acknowledgment cannot undo it.
     if row.acknowledged_at is None:
