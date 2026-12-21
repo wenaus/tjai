@@ -296,8 +296,11 @@ class TopicTest(TestCase):
         self.assertEqual(turns(**fixed, live=1), self.ids[32:40])
         self.assertEqual(turns(interval=self.ids[32]), self.ids[32:37])
         self.assertFalse(topic.links.filter(turn=self.ids[39]).exists())
+        for row in Entry.objects.filter(pk__in=self.ids[32:40]):
+            row.data['client'] = 'claude-code'
+            row.save(update_fields=['data'])
         peer = Entry.objects.get(pk=self.ids[38])
-        peer.data['role'] = 'peer'
+        peer.data.update(role='peer', client='claude')
         peer.save(update_fields=['data'])
         self.assertEqual(turns(), self.ids[32:38])
         peer.data['role'] = 'user'

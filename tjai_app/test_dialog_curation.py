@@ -114,6 +114,29 @@ class ReviewTests(TestCase):
         self.assertEqual(DialogArtifact.objects.get().title, 'Original product')
         self.assertFalse(DialogTurnTag.objects.get().accepted)
 
+    def test_peer_boundary_across_recorder_names(self):
+        self.write('user', 'Record the reading', client='claude-code')
+        self.write('assistant', 'Reading recorded', client='claude-code')
+        self.write('peer', 'Peer request', client='claude')
+        self.write('assistant', 'Response for a peer', client='claude-code')
+        self.write('user', 'Begin the next trial', client='claude')
+        self.write('assistant', 'Working', client='claude-code', phase='commentary')
+        self.write('peer', 'Other request', client='claude')
+        self.write('assistant', 'Other peer response', client='claude-code')
+        self.write('user', 'Resume the experiment', client='claude')
+        self.write('assistant', 'Recording resumed', client='claude-code')
+        batches = c.pending(1, time.time(), enqueue=True)
+        prompts = [c.pack(batch).prompt for batch in batches]
+        self.assertFalse(any('peer' in p.lower() for p in prompts))
+        self.assertTrue(any('Reading recorded' in p for p in prompts))
+        self.assertTrue(any('Resume the experiment' in p and 'Recording resumed' in p for p in prompts))
+        for batch in batches:
+            c.apply(c.pack(batch), dict(intervals=[], tags=[], artifacts=[]))
+        self.write('peer', 'New request', client='claude')
+        self.write('assistant', 'Still for a peer', client='claude-code')
+        self.assertFalse(c.pending(1, time.time(), enqueue=True))
+        self.assertFalse(DialogWork.objects.exists())
+
     def test_constraints(self):
         self.write('assistant', 'See https://example.org/download?X-Amz-Signature=hidden_value')
         self.write('assistant', 'Password=never_show_this')

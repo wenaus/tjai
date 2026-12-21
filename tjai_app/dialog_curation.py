@@ -14,6 +14,7 @@ from django.db.models import Max, Min, Q
 
 from teamcomms.ui import topics
 from . import dialog_artifacts, dialog_intervals, scroll_tags, scroll_topics
+from .comms_dialog import client_family
 from .dialog import dialog_text
 from .models import (DialogArtifact, DialogAssociation, DialogInterval, DialogReview,
                      DialogTopic, DialogTurnTag, DialogWork, SysConfig)
@@ -93,16 +94,14 @@ def pending(days, now, session=None, *, enqueue=False):
     for host, client, native, *record in rows.order_by('timestamp_created', 'pk').values_list(*fields).iterator(500):
         if not native or not client or not host:
             continue
-        key = (host, client, native)
+        key = (host, client_family(client), native)
         turn = Turn(*record)
         if turn.role == 'peer':
             # No peer text or work instigated by peers enters the model input.
-            # A notification received during an unfinished task is not a
-            # replacement prompt. An answered exchange remains a boundary.
-            stream = conversations.get(key)
-            if stream and any(t.role == 'assistant' and t.phase != 'commentary'
-                              for t in stream[-1].turns):
-                conversations.pop(key, None)
+            # A peer delivery can arrive before the first reply. Without
+            # reliable parent IDs, resume automatic review at the next
+            # human prompt. The complete transcript stays in Scroll.
+            conversations.pop(key, None)
             continue
         stream = conversations[key]
         if turn.role == 'user':

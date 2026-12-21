@@ -13,6 +13,7 @@ from django.views.decorators.http import require_POST
 
 from teamcomms.ui import topics
 from teamcomms.ui.scroll import time_bounds
+from .comms_dialog import client_family
 from .dialog import dialog_text
 from .dialog_context import CURRENT_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution
@@ -109,7 +110,7 @@ def participants(topic, params):
     for pk, host, session, client, role in recent.order_by('timestamp_created', 'pk').values_list(*fields):
         if not session:
             continue
-        key = (host, session, client)
+        key = (host, session, client_family(client))
         if role == 'peer':
             peers.add(key)
         elif pk in marked:

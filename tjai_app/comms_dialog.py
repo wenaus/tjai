@@ -58,6 +58,11 @@ def client_spellings(client):
     return _CLIENT_SPELLINGS.get(client, (client,))
 
 
+def client_family(client):
+    """Stable grouping key even when the broker and recorder use different names."""
+    return min(client_spellings(client))
+
+
 def external_peer_data(content):
     """Keep a native TeamComms envelope out of the operator's dialog.
 

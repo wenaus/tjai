@@ -5,6 +5,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from teamcomms.ui import topics
+from .comms_dialog import client_spellings
 from .dialog import dialog_text
 from .dialog_artifacts import prompt, resolve
 from .models import DialogAssociation, DialogInterval
@@ -35,10 +36,12 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
     block = block.filter(Q(timestamp_created__gt=start.timestamp_created) | Q(pk__gte=first),
                          Q(timestamp_created__lt=end.timestamp_created) | Q(pk__lte=last))
     turns = []
+    clients = client_spellings(start.data.get('client'))
     candidates = block.order_by('timestamp_created', 'id').only(
         'content', 'data', 'timestamp_created').iterator(200)
     for row in candidates:
-        if any(row.data.get(k) != start.data.get(k) for k in ('hostname', 'client')):
+        if (row.data.get('hostname') != start.data.get('hostname') or
+                row.data.get('client') not in clients):
             continue
         body = dialog_text(row.data.get('role'), row.content)
         # An interleaved conversation can consist entirely of questions and
