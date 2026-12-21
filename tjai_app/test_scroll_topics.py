@@ -68,6 +68,29 @@ class TopicTest(TestCase):
         alone.save(update_fields=['data'])
         self.assertNotIn('only-system', self.client.get(feed).json()['sessionChoices'])
 
+    def test_rejected_alias_in_restarted_session(self):
+        from .scroll import _sessions
+        self.addCleanup(_sessions.cache_clear)
+        for native in ['left', 'right']:
+            LLMSession.objects.create(id=str(uuid4()), native_id=native, host='testhost',
+                client='test', name='fixture', last_seen=timezone.now())
+        _sessions.cache_clear()
+        topic = DialogTopic.objects.create(name='Astronomy', aliases=['mercury', 'orbit'], changed=time.time())
+        Entry.objects.filter(pk=self.ids[0]).update(content='Mercury is an incorrect topic here.')
+        Entry.objects.filter(pk=self.ids[46]).update(content='Why is Mercury still displayed?')
+        Entry.objects.filter(pk=self.ids[50]).update(content='Calculate the orbit of Mercury.')
+        other = Entry.objects.get(pk=self.ids[60])
+        other.data['session_id'] = 'independent'
+        other.content = 'Map Mercury.'
+        other.save()
+        change(dict(action='remove', id=str(topic.pk), turn=self.ids[0]))
+        observe(7, {}, False)
+        hits = set(topic.links.exclude(accepted=False).values_list('turn', flat=True))
+        self.assertNotIn(self.ids[46], hits)
+        self.assertNotIn(self.ids[47], hits)
+        self.assertIn(self.ids[50], hits)
+        self.assertIn(self.ids[60], hits)
+
     def test_timeline(self):
         feed = reverse('scroll_feed')
         key = change(dict(action='create', name='Signals', turn=self.ids[0]))

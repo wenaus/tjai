@@ -236,6 +236,12 @@ def observe(days, seed, dry_run, incremental=False):
     rows = sources(boundaries=True).filter(timestamp_created__gte=since).order_by('timestamp_created', 'id')
     fields = ('pk', 'timestamp_created', 'data__session_id', 'data__role', 'content',
               'data__scroll_links', 'data__hostname', 'data__phase')
+    from .scroll import _sessions
+    _, groups_by_name, _ = _sessions(int(time.monotonic() // 60))
+    names = {}
+    for name, natives in groups_by_name.items():
+        for native in natives:
+            names.setdefault(native, name)
     titles, turns = {}, {}
     boundaries = defaultdict(int)
     for pk, stamp, session, role, text, labels, host, phase in rows.values_list(*fields).iterator(500):
@@ -247,7 +253,7 @@ def observe(days, seed, dry_run, incremental=False):
         if phase == 'commentary' or not text.strip():
             continue
         stream = (host, session or pk, boundaries[host, session])
-        turns[pk] = topics.Turn(pk, stamp, stream, role, text)
+        turns[pk] = topics.Turn(pk, stamp, stream, role, text, names.get(session, session or pk))
         if labels:
             titles[pk] = labels
     groups, spellings = topics.exchanges(turns.values())
@@ -277,11 +283,27 @@ def observe(days, seed, dry_run, incremental=False):
     decisions = list(Association.objects.filter(accepted__isnull=False, topic__discarded=False)
                      .values_list('turn', 'topic_id', 'accepted'))
     examples = defaultdict(list)
-    bodies = dict(sources().filter(pk__in=[d[0] for d in decisions]).values_list('pk', 'content'))
+    bodies = {pk: (body, names.get(session, session or pk))
+              for pk, body, session in sources().filter(pk__in=[d[0] for d in decisions]).values_list(
+                  'pk', 'content', 'data__session_id')}
+    # The same incidental label is often repeated in discussion of a bad
+    # suggestion. Require independent evidence in this session from now on.
+    discounted, confirmed = defaultdict(set), defaultdict(set)
     for pk, ident, accepted in decisions:
-        if pk in bodies:
-            examples[ident].append((accepted, bodies[pk]))
-    proposals = {(pk, ident): reason for pk, ident, reason in topics.associations(groups, terms, examples)}
+        if pk not in bodies:
+            continue
+        body, scope = bodies[pk]
+        examples[ident].append((accepted, body))
+        words = ' ' + topics.key(body) + ' '
+        evidence = confirmed if accepted else discounted
+        for term in terms[ident]:
+            phrase = topics.key(term)
+            if f' {phrase} ' in words:
+                evidence[scope, ident].add(phrase)
+    for key, phrases in confirmed.items():
+        discounted[key].difference_update(phrases)
+    proposals = {(pk, ident): reason for pk, ident, reason in
+                 topics.associations(groups, terms, examples, discounted=discounted)}
     prior = {(pk, ident): accepted for pk, ident, accepted in Association.objects.filter(
         stamp__gte=since, topic__discarded=False).values_list('turn', 'topic_id', 'accepted')}
     additions = proposals.keys() - prior.keys()

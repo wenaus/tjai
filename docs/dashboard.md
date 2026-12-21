@@ -375,8 +375,8 @@ select a session while the topic is open.
 
 ### Time and session activity
 
-Open the time button beside Distilled to choose a recent range, move the start
-and end sliders, or enter the dates and times in local minutes. Live resumes
+Open the time button beside Distilled to choose a recent range, drag either end
+of the slider, or enter the dates and times in local minutes. Live resumes
 the current dialog. The timeline defaults to the last day. Its arrows step
 one window at a time. The Topics control collapses it.
 
@@ -388,3 +388,11 @@ jump to either endpoint. The time button opens with the same minutes.
 The session list measures time since dialog. It excludes background memory
 jobs and sessions with only system or harness records. Service health and
 agent heartbeats are independent of this clock.
+
+A thin vertical line across all topic tracks follows the top visible turn
+in a selected interval. The time picker keeps Start above and End below
+one slider. Either handle can move independently down to a single minute.
+
+When a topic association is removed, the observer discounts the matching
+phrase across restarts of the same named session. Another alias, supporting
+examples, or a reader assignment can still establish that subject.
