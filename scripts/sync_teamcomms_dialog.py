@@ -173,6 +173,31 @@ def sync_board(args, source, state):
         known.filter(data__tc_entry__in=list(retired)).update(deleted_at=time.time())
 
 
+def online_people(args, owner):
+    """Group online human and operator-backed AI sessions by verified person."""
+    people, offset = {}, 0
+    while True:
+        page = call(args, 'list_sessions', {'offset': offset, 'limit': 100})
+        for session in page['sessions']:
+            kind = session['participant_kind']
+            if not session['online'] or kind not in ('human', 'ai'):
+                continue
+            if kind == 'ai' and not session.get('operator_id'):
+                continue
+            key, name = person(session)
+            if key == owner:
+                continue
+            row = people.setdefault(key, dict(id=key, name=name, sessions=set()))
+            row['sessions'].add(session['session_id'])
+        following = page['next_offset']
+        if following is None:
+            return [dict(id=row['id'], name=row['name'], count=len(row['sessions']))
+                    for row in sorted(people.values(), key=lambda p: (p['name'].casefold(), p['id']))]
+        if type(following) is not int or following <= offset:
+            raise ValueError('Invalid TeamComms session cursor')
+        offset = following
+
+
 def sync(args):
     source = json.loads(args.config.read_text())['url'].rstrip('/')
     state = sync_state()
@@ -209,6 +234,13 @@ def sync(args):
             save_state(state)
         if not page['has_more']:
             break
+    try:
+        directory = online_people(args, state['local_person_id'])
+    except Exception as exc:
+        print('TeamComms session directory unavailable:', type(exc).__name__, file=sys.stderr)
+        directory = None
+    state = {**state, 'online_people': directory}
+    save_state(state)
     transcript_added, state = sync_transcripts(args, source, state)
     try:
         sync_board(args, source, state)

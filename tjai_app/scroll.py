@@ -350,6 +350,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if sync is not None:
             result['sync'] = sync
         result['promptTargets'] = targets
+        if local and state.get('source') == TC_URL:
+            result['teamTargets'] = {'owner': local, 'people': state.get('online_people')}
         if user_id is not None:
             result['queuedPrompts'] = scroll_prompts.queued(user_id)
         if params.get('receipt') and user_id is not None:

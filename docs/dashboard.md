@@ -237,6 +237,18 @@ projected message never changes.
 The page reports incomplete, failed or stale imports instead of implying full
 coverage. An initial bounded catch-up can be run with `--max-pages 1000`.
 
+The operator's **Choose session** menu also lists active TeamComms people and
+**TeamComms · All**. The minute importer groups online sessions by verified
+operator and saves names, IDs and counts. Personal prompt delivery stays separate.
+Selecting a TeamComms destination opens a review in a new tab on
+`https://epic-devcloud.org/dev/teamcomms/compose`. The browser carries only the
+typed draft, author and target IDs and a retry UUID in the URL fragment. Review
+uses the signed-in human account and resolves recipients again on TeamComms.
+All includes every other person's online sessions. Offline registrations can
+be included explicitly. The operator's own sessions and bridges are excluded.
+A successful send leaves the draft in Scroll. The importer can only see
+messages visible to its own participant.
+
 The message projection uses context `co-teamcomms`, tag `teamcomms-dialog`, and stable entry
 IDs derived from installation and message UUID. Source content and timestamps
 are retained, role remains `peer`, and no import grants operator authority.

@@ -1,5 +1,5 @@
 Django>=5.2,<6.2
-teamcomms-ai @ git+https://github.com/wenaus/teamcomms-ai.git@60686e2be6801b90d4db4de0339fb620771fddd8
+teamcomms-ai @ git+https://github.com/wenaus/teamcomms-ai.git@b3dd3fb1ddb2275e4d9750800d28034b262f8a22
 django-environ>=0.11
 Pillow>=10.0.0
 requests>=2.31.0
