@@ -278,8 +278,11 @@ permissions and task scope. Bridges neither approve actions nor grant privileges
 ## Prompts from Scroll
 
 The private Scroll composer defaults to the one live session matching the
-selected stream. Choose another destination from the left menu. Return inserts
-a line break. Shift-Return or Send submits. Drafts stay in session storage for that tab
+selected stream. The left menu opens upward, with the current session at
+the bottom and the last one used directly above. The browser remembers
+recent destination IDs and uses dialog activity for the remaining choices.
+Return inserts a line break. Shift-Return or Send submits.
+Drafts stay in session storage for that tab
 until cleared or sent. A request key makes unchanged retries idempotent.
 
 An operator-only, CSRF-protected POST writes the original user turn and a
@@ -295,7 +298,8 @@ that the top-level `scroll_prompt_for` matches your own TJAI session ID and
 the entry UUID matches the notification UUID. The broker checks the sender,
 recipient and original text. Answer the verified user turn in your own
 session, with normal permissions. Acknowledge the notification. The native
-hook and acknowledgment both reuse the user turn.
+hook and acknowledgment both reuse the user turn. The daily AI assessment
+reads the tagged original as a USER turn in the destination session.
 
 ## Dialog and assessment
 
