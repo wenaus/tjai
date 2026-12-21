@@ -78,6 +78,22 @@ class ReviewTests(TestCase):
         self.assertEqual(DialogInterval.objects.count(), 1)
         self.assertEqual(DialogReview.objects.count(), 2)
 
+    def test_edit_before_long_reviewed_tail(self):
+        for i in range(5):
+            self.write('user', 'What happened in the next trial?')
+            self.write('assistant', 'Detailed measurements. ' * 100)
+        empty = dict(intervals=[], tags=[], artifacts=[])
+        self.assertEqual(c.apply(self.packet(), empty)['exchanges'], 7)
+        row = self.rows[2]
+        row.timestamp_modified = time.time()
+        row.content += ' Revised measurement.'
+        row.save()
+        packet = self.packet()
+        self.assertIn('Revised measurement', packet.prompt)
+        self.assertNotIn('Detailed measurements', packet.prompt)
+        self.assertEqual(c.apply(packet, empty)['exchanges'], 1)
+        self.assertFalse(c.pending(1, time.time()))
+
     def test_protect_reader_and_existing_work(self):
         packet = self.packet()
         dialog_intervals.curate('Manual decision', [self.topic], self.rows[0].pk, self.rows[-1].pk)

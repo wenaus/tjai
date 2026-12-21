@@ -96,7 +96,10 @@ def pending(days, now, session=None):
             count = 0
             while i < len(group) and i - start < MAX_EXCHANGES:
                 current = group[i]
-                if current.turns[-1].stamp > now - QUIET:
+                # A late edit can leave a pending exchange between reviewed
+                # ones. Context is a prefix only, never a trailing block
+                # that can evict the edited exchange from the prompt.
+                if not current.fresh or current.turns[-1].stamp > now - QUIET:
                     break
                 if count and count + len(current.turns) > MAX_ROWS:
                     break
@@ -216,6 +219,8 @@ def pack(batch):
                 record.setdefault('links', []).append([link, host, title])
             records.append(record)
     payload = json.dumps(dict(topics=catalog, turns=records), ensure_ascii=False, separators=(',', ':'))
+    if not any(x.fresh for x in included):
+        raise ValueError('No pending exchange in packet')
     return Packet(included, turns, links, catalog, payload, words)
 
 
