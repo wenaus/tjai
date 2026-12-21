@@ -244,8 +244,11 @@ Selecting a TeamComms destination opens a review in a new tab on
 `https://epic-devcloud.org/dev/teamcomms/compose`. The browser carries only the
 typed draft, author and target IDs and a retry UUID in the URL fragment. Review
 uses the signed-in human account and resolves recipients again on TeamComms.
-All includes every other person's online sessions. Offline registrations can
-be included explicitly. The operator's own sessions and bridges are excluded.
+An individual reaches their online sessions. All includes every registered
+session of other people, including offline sessions unless deselected at review.
+The operator's own sessions and bridges are excluded. TeamComms accepts up to
+100 destinations per message. Larger audiences are shown and sent in batches,
+with a stable ID per batch for retries.
 A successful send leaves the draft in Scroll. The importer can only see
 messages visible to its own participant.
 
