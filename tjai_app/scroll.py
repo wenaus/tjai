@@ -45,7 +45,7 @@ def page(request):
     nonce = secrets.token_urlsafe(24)
     context = {'current_page': 'scroll', 'menu_nonce': nonce,
                'topic_write': reverse('scroll_topics') if request.user.is_superuser else '',
-               'board_write': reverse('scroll_board'), 'team_board': TC_URL + '/entries?board=tc&new=1'}
+               'board_write': reverse('scroll_board'), 'team_board': 'https://epic-devcloud.org/dev/teamcomms/entries?board=tc&review=1'}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
         title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context, request=request),
@@ -60,7 +60,8 @@ def page(request):
 @login_required
 @require_safe
 def asset(request, name):
-    if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js', 'composer.js'):
+    if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js', 'composer.js',
+                    'board-editor.css', 'board-editor.js', 'editor.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})

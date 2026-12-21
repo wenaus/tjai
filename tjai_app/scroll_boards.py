@@ -58,6 +58,8 @@ def board_turn(row, user_id, access):
     own = data.get('board_owner') == str(user_id)
     return dict(id=row.pk, time=row.timestamp_created, session=key, role='note',
                 speaker=data.get('board_author', 'Me'), text=row.content,
+                teamEntry=data.get('tc_entry'), teamRevision=data.get('tc_revision'),
+                teamTitle=data.get('tc_title'), titleAdded=data.get('tc_title_added', False),
                 boardUrl=href + '?board=tc' if key == TC else None,
                 canDelete=own if key == MY else bool(access and (
                     access['id'] == data.get('tc_creator') or access['role'] == 'admin')),
@@ -77,6 +79,11 @@ def save(request):
         if not isinstance(body, dict):
             raise ValueError
         content = body.get('text')
+        if body.get('action') == 'preview':
+            from teamcomms.ui.rendering import render_body
+            if not isinstance(content, str) or '\x00' in content:
+                raise ValueError
+            return JsonResponse({'html': render_body(content)})
         if body.get('action') == 'delete':
             from .services import delete_entry
             if body.get('confirmed') is not True or not body.get('id'):
@@ -154,6 +161,8 @@ def project(source, entry, author):
     reference = (state.get('metadata') or {}).get('scroll_ref') or (marker[1] if marker else None)
     if marker:
         content = content[:marker.start()]
+    data['tc_title'] = title
+    data['tc_title_added'] = bool(title and not content.startswith(title))
     if title and not content.startswith(title):
         content = title + '\n\n' + content
     with transaction.atomic():

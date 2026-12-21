@@ -147,7 +147,7 @@ def sync_board(args, source, state):
     if source != TC_URL:
         return
     known = Entry.objects.filter(board_filter([TC], None))
-    revisions = dict(known.values_list('data__tc_entry', 'data__tc_revision'))
+    revisions = dict(known.filter(data__has_key='tc_title').values_list('data__tc_entry', 'data__tc_revision'))
     seen, offset, identities = set(), 0, None
     while True:
         page = call(args, 'search_entries', {'tag': TAG, 'status': 'active', 'limit': 100, 'offset': offset})

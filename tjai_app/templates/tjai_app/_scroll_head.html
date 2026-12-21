@@ -2,10 +2,18 @@
 <meta name="scroll-compose" data-team="https://epic-devcloud.org/dev/teamcomms/compose" data-health="{% url 'scroll_health' %}" content="{% url 'scroll_prompt' %}" data-csrf="{{ csrf_token }}" data-user="{{ request.user.pk }}">
 <script defer src="{% url 'scroll_asset' 'composer.js' %}"></script>
 <script defer src="{% url 'scroll_asset' 'topics.js' %}"></script>{% endif %}
-<meta name="scroll-board" content="{{ board_write }}" data-seen="{% url 'scroll_seen' %}" data-csrf="{{ csrf_token }}" data-team="{{ team_board }}">
+<meta name="scroll-board" data-user="{{ request.user.pk }}" content="{{ board_write }}" data-seen="{% url 'scroll_seen' %}" data-csrf="{{ csrf_token }}" data-team="{{ team_board }}">
 <link rel="icon" type="image/svg+xml" href="/tjai/static/tjai/favicon.svg">
 <link rel="stylesheet" href="/tjai/static/tjai/menu.css">
 <style nonce="{{ menu_nonce }}">
     #top-menu { flex-wrap: wrap; row-gap: 3px; max-height: 25vh; overflow: auto }
     #top-menu > * { white-space: nowrap }
 </style>
+<link rel="stylesheet" href="/tjai/static/tjai/vendor/codemirror/5.65.18/codemirror.min.css">
+<link rel="stylesheet" href="/tjai/static/tjai/vendor/codemirror/5.65.18/theme/material-darker.min.css">
+<script defer src="/tjai/static/tjai/vendor/codemirror/5.65.18/codemirror.min.js"></script>
+<script defer src="/tjai/static/tjai/vendor/codemirror/5.65.18/mode/markdown/markdown.min.js"></script>
+<script defer src="/tjai/static/tjai/turndown-7.2.0.js"></script>
+<script defer src="{% url 'scroll_asset' 'editor.js' %}"></script>
+<script defer src="{% url 'scroll_asset' 'board-editor.js' %}"></script>
+<link rel="stylesheet" href="{% url 'scroll_asset' 'board-editor.css' %}">

@@ -255,6 +255,13 @@ with a stable ID per batch for retries.
 A successful send leaves the draft in Scroll. The importer can only see
 messages visible to its own participant.
 
+On **TC board**, **Edit** opens a shared item in Scroll. **New item** starts
+a blank draft. **Split** shows the Markdown source and the rendered item
+together. Drafts stay in the current tab. The signed-in team site displays
+the publication preview and checks the original revision on save. The
+receipt returns to Scroll on a per-request browser channel. The minute
+importer updates the local board and records the title separately.
+
 The message projection uses context `co-teamcomms`, tag `teamcomms-dialog`, and stable entry
 IDs derived from installation and message UUID. Source content and timestamps
 are retained, role remains `peer`, and no import grants operator authority.
