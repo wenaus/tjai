@@ -36,6 +36,28 @@ class TopicTest(TestCase):
         self.owner = get_user_model().objects.create_superuser('reader')
         self.client.force_login(self.owner)
 
+    def test_board_choices_use_scroll_assignments(self):
+        from .models import DialogAssociation, DialogTurnTag
+
+        turn = self.ids[0]
+        Tag.objects.create(entry_id=turn, tag_name='unrelated')
+        root = DialogTopic.objects.create(name='Science', changed=1)
+        child = DialogTopic.objects.create(name='Telemetry', parent=root, changed=1)
+        DialogTopic.objects.create(name='Unused', changed=1)
+        DialogAssociation.objects.create(topic=child, turn=turn, stamp=1, accepted=True)
+        DialogTurnTag.objects.create(turn=turn, tag='Design', accepted=True)
+        DialogTurnTag.objects.create(turn=turn, tag='Status', accepted=False)
+        url = reverse('scroll_board')
+        saved = self.client.post(url, dict(text='Note', labels=dict(topic='Run', tags=['Label', 'design'])),
+                                 content_type='application/json')
+        self.assertEqual(saved.status_code, 200)
+        for board in ('_myboard', '_tcboard'):
+            choices = self.client.post(url, dict(action='label_choices', board=board),
+                                       content_type='application/json').json()
+            self.assertCountEqual(choices['topics'], ['Science', 'Telemetry', 'Run'])
+            self.assertEqual(choices['parents'], {'Telemetry': 'Science'})
+            self.assertEqual(choices['tags'], ['Design', 'Label'])
+
     def test_prompt_binding(self):
         session = LLMSession.objects.create(id=str(uuid4()), host='testhost', native_id='right',
             client='test', name='fixture', last_seen=timezone.now())

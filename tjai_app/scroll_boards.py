@@ -65,25 +65,39 @@ def checked_labels(value):
 
 
 def label_choices(board, user):
-    from .models import DialogTopic
-    from .scroll_tags import TAGS
+    """Use Scroll's own all-session topic and tag populations, independent of the open board."""
     if board not in BOARDS:
         raise ValueError
-    topics, tags = set(), set(TAGS)
-    rows = Entry.objects.filter(board_filter([board], user.pk))
-    for value in rows.values_list('data__item_labels', flat=True):
-        if value:
-            topics.add(value['topic'])
-            tags.update(value['tags'])
+    topics, tags, parents = {}, {}, {}
     if user.is_superuser:
-        # Suggestions stay local. Only selected labels travel to team review.
-        topics.update(DialogTopic.objects.filter(discarded=False).values_list('name', flat=True))
-        if board == MY:
-            tags.update(Tag.objects.exclude(tag_name=TAG).order_by().values_list('tag_name', flat=True).distinct())
-    def options(values):
-        return sorted((v for v in values if v and len(v) <= 80 and v.isprintable() and v == v.strip()),
-                      key=str.casefold)
-    return JsonResponse(dict(topics=options(topics), tags=options(tags - {TAG, COMMENT_TAG})))
+        from . import scroll_tags, scroll_topics
+        from .scroll import dialog_rows
+        rows = dialog_rows()
+        # The catalogue also contains unused topics. The visible items include
+        # parents of used subtopics. Tag counts handle rejections and artifacts.
+        used = scroll_topics.describe([], None, session_rows=rows)['items']
+        names = {t['id']: t['name'] for t in used}
+        for item in used:
+            name = item['name']
+            topics.setdefault(name.casefold(), name)
+            if item['parent'] in names:
+                parents[name] = names[item['parent']]
+        for item in scroll_tags.counts(rows):
+            tags.setdefault(item['tag'].casefold(), item['tag'])
+
+    # Include new labels already assigned in Scroll, across both boards.
+    # The same visibility check as the feed excludes other users' private items.
+    notes = Entry.objects.filter(board_filter(BOARDS, user.pk)).order_by('-timestamp_modified', 'pk')
+    for value in notes.values_list('data__item_labels', flat=True):
+        if not value:
+            continue
+        topic = value.get('topic')
+        if topic:
+            topics.setdefault(topic.casefold(), topic)
+        for tag in value.get('tags', []):
+            if tag.casefold() not in (TAG, COMMENT_TAG):
+                tags.setdefault(tag.casefold(), tag)
+    return JsonResponse(dict(topics=list(topics.values()), tags=list(tags.values()), parents=parents))
 
 
 def board_links(turns, user_id):
