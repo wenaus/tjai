@@ -188,7 +188,10 @@ def safe(url):
 
 
 def catalogue():
-    return {t.pk: [t.name, t.parent_id] for t in DialogTopic.objects.filter(discarded=False).order_by('pk')}
+    subjects = list(DialogTopic.objects.order_by('pk'))
+    retired = {topics.key(t.name) for t in subjects if t.discarded}
+    return {t.pk: [t.name, t.parent_id, [a for a in t.aliases if topics.key(a) in retired]]
+            for t in subjects if not t.discarded}
 
 
 @dataclass
@@ -319,7 +322,7 @@ Consider every candidate on its merits. Do not fill a quota.
 A series of small requests about layout, wording or controls merits three empty arrays.
 Numbers above are examples only. Use empty arrays whenever appropriate. Precision matters much
 more than coverage. No secrets, credentials, URLs, private reasoning or quotations in labels.
-Topics maps numeric ID to [name,parent ID]. Choose the most specific existing topic. Include each additional topic
+Topics maps numeric ID to [name,parent ID,retired names]. Choose the most specific existing topic. Include each additional topic
 only if work on it was substantive. Never include a parent with its child. Ignore generic verb topics,
 mentions in lists, word collisions and discussion of how to label another topic.
 Intervals: would the reader return to this passage to understand substantial work, a design,
@@ -330,7 +333,10 @@ overlap intervals, or file routine requests, acknowledgments, UI tweaks, deploym
 or isolated reports. Give a concise, distinctive summary of the actual work. Only if a
 sustained subject has no suitable topic, use topics:[] and new_topic with a concise, durable
 noun phrase. It should recur or warrant independent retrieval.
-Do not create a topic for a feature of an existing project or a single change.
+A topic is the durable subject of the work. A status, action, UI label, file path, device,
+document type or passing mention is not a subject on its own. Prefer the project or investigation.
+Use tags for the purpose of an individual turn. Do not create a topic for a feature or one change.
+Retired names in the catalogue belong to their listed subject. Use that subject instead.
 Tags are independent of intervals. Use only on exceptional, independently useful turns:
 Status = substantive current state or progress report with evidence. Design = worked-through
 approach and tradeoffs. Idea = concrete original proposal. Decision = explicit important choice.
@@ -413,9 +419,11 @@ def selection(item, packet, current):
 
 def new_subject(name):
     name = label(name)
+    parent = scroll_topics.former_topic(name)
+    if parent:
+        return parent.pk
     words = topics.key(name).split()
-    if (not words or name.endswith(('.', '?', '!'))
-            or words[0] in {'editing', 'updating', 'deploying', 'fixing', 'testing', 'verify', 'report'}):
+    if not words or name.endswith(('.', '?', '!')):
         raise ValueError('Insufficient subject')
     keys = {topics.key(alias) for t in DialogTopic.objects.all() for alias in [t.name, *t.aliases]}
     if topics.key(name) in keys:

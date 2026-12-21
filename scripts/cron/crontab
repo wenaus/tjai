@@ -50,8 +50,8 @@ PATH=/usr/local/bin:/usr/bin:/bin
 @reboot source ~/.env 2>/dev/null && python3 /home/admin/github/tjconfig/computers/common/recover_dialog.py >> /tmp/cron_recover_dialog.log 2>&1
 * * * * * source ~/.env 2>/dev/null && python3 /home/admin/github/tjconfig/computers/common/recover_dialog.py >> /tmp/cron_recover_dialog.log 2>&1
 
-# Follow recurring subjects in personal dialog. The job reports counts only.
-* * * * * flock -n /tmp/observe_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py observe_dialog --incremental --known-only >> /tmp/cron_observe_dialog.log 2>&1
+# Keyword topic observer, switched off 2026-12-21: topics come from LLM curation alone.
+# * * * * * flock -n /tmp/observe_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py observe_dialog --incremental --known-only >> /tmp/cron_observe_dialog.log 2>&1
 
 # Review new personal exchanges outside the assessment and maintenance window.
 4,19,34,49 * * * * hour=$(TZ=America/New_York date +\%H\%M); { [ "$hour" -lt 0200 ] || [ "$hour" -ge 0430 ]; } && (ulimit -v 1048576 && flock -n /tmp/curate_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py curate_dialog --apply --limit 2) >> /tmp/cron_curate_dialog.log 2>&1

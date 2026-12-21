@@ -5,7 +5,7 @@ import time
 
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
-from django.db.models import Count, F, Max, Q
+from django.db.models import Count, Exists, F, Max, OuterRef, Q
 from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
@@ -13,11 +13,8 @@ from django.views.decorators.http import require_POST
 
 from teamcomms.ui import topics
 from teamcomms.ui.scroll import time_bounds
-from .comms_dialog import client_family
-from .dialog import dialog_text
 from .dialog_context import CURRENT_DIALOG_CONTEXT
-from .dialog_people import dialog_attribution
-from .models import DialogAssociation as Association, DialogTopic as Topic, SysConfig
+from .models import DialogAssociation as Association, DialogTopic as Topic, DialogArtifact, DialogInterval
 
 
 def sources(*, boundaries=False):
@@ -38,7 +35,11 @@ def lock():
 
 
 def visible():
-    return Association.objects.exclude(accepted=False).filter(topic__discarded=False)
+    """Membership comes from a reader, a curated interval or a registered product."""
+    filed = DialogInterval.links.through.objects.values('dialogassociation_id')
+    product = DialogArtifact.objects.filter(topic_id=OuterRef('topic_id'), turn=OuterRef('turn'))
+    return Association.objects.exclude(accepted=False).filter(
+        Q(accepted=True) | Q(pk__in=filed) | Exists(product), topic__discarded=False)
 
 
 def highlights(matches):
@@ -72,64 +73,12 @@ def timeline_bounds(params):
 
 
 def participants(topic, params):
-    """Include an ongoing conversation without writing speculative topic links."""
-    if 'hours' not in params:
-        return selected_rows(sources(), topic)
-    start, end = timeline_bounds(params)
-    window = dict(timestamp_created__gte=start, timestamp_created__lt=end)
-    dialog = sources(boundaries=True).filter(**window)
-    rows = dialog.exclude(data__role='peer')
-    links = family(visible(), topic)
-    reviewed = highlights(links)
-    # Browse topics also offers unreviewed candidates. Once a topic has
-    # reviewed dialog, a keyword alone cannot establish participation.
-    if not reviewed.exists():
-        return rows.filter(pk__in=links.values('turn'))
-    # Paging, session choices and stats each use this set. Resolve it once
-    # rather than repeating the interval and reference joins for each query.
-    selected = set(reviewed.filter(stamp__gte=start, stamp__lt=end).values_list('turn', flat=True))
-    confirmed = selected.union(links.filter(stamp__gte=start, stamp__lt=end,
-        topic__products__turn=F('turn')).values_list('turn', flat=True))
-    if not selected or params.get('interval') or (params.get('until') and params.get('live') != '1'):
-        return rows.filter(pk__in=confirmed)
-
-    # Look at the last reviewed subject in each native conversation, never
-    # across restarts sharing a display name. A new review supersedes the
-    # provisional continuation. Skip assistant work triggered by a peer.
-    identity = ('data__hostname', 'data__session_id', 'data__client')
-    latest = rows.filter(pk__in=selected).order_by(*identity, '-timestamp_created', '-pk').distinct(*identity)
-    anchors = list(latest.values_list('data__session_id', 'timestamp_created'))
-    if not anchors:
-        return rows.filter(pk__in=confirmed)
-    since = min(stamp for _, stamp in anchors)
-    recent = dialog.filter(timestamp_created__gte=since, data__session_id__in=[s for s, _ in anchors])
-    marked = set(highlights(visible()).filter(stamp__gte=since, stamp__lt=end)
-                 .values_list('turn', flat=True))
-    pending, peers = {}, set()
-    fields = ('pk', *identity, 'data__role')
-    for pk, host, session, client, role in recent.order_by('timestamp_created', 'pk').values_list(*fields):
-        if not session:
-            continue
-        key = (host, session, client_family(client))
-        if role == 'peer':
-            peers.add(key)
-        elif pk in marked:
-            peers.discard(key)
-            if pk in selected:
-                pending[key] = []
-            else:
-                pending.pop(key, None)
-        elif key in pending:
-            if role == 'user':
-                peers.discard(key)
-            if key not in peers:
-                pending[key].append(pk)
-    continuation = [pk for turns in pending.values() for pk in turns]
-    if continuation:
-        rejected = Association.objects.filter(accepted=False, topic__discarded=False, turn__in=continuation)
-        excluded = family(rejected, topic).values_list('turn', flat=True)
-        confirmed.update(set(continuation).difference(excluded))
-    return rows.filter(pk__in=confirmed)
+    """Time and session filters can narrow a topic but never assign new turns."""
+    rows = sources()
+    if 'hours' in params:
+        start, end = timeline_bounds(params)
+        rows = rows.filter(timestamp_created__gte=start, timestamp_created__lt=end)
+    return selected_rows(rows, topic)
 
 
 def activity(matches, params):
@@ -163,7 +112,7 @@ def activity(matches, params):
 
 
 def describe(turns, selected, session_rows=None, params=None, participants=None):
-    items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0,
+    items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=0, count=0,
                         parent=str(t.parent_id) if t.parent_id else None)
              for t in Topic.objects.filter(discarded=False)}
     matches = visible()
@@ -171,10 +120,7 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
         matches = matches.filter(turn__in=session_rows.order_by().values('pk'))
     for row in matches.values('topic_id').annotate(latest=Max('stamp'), count=Count('pk')):
         if item := items.get(row['topic_id']):
-            latest = row['latest']
-            if session_rows is None and not item['auto']:
-                latest = max(latest, item['latest'])
-            item.update(latest=latest, count=row['count'])
+            item.update(latest=row['latest'], count=row['count'])
     parents = {int(t['parent']) for t in items.values() if t['parent']}
     if parents:
         totals = matches.annotate(root=Coalesce('topic__parent_id', 'topic_id')).filter(root__in=parents)
@@ -265,6 +211,25 @@ def lookup(value):
         raise ValueError("This topic is no longer available.") from None
 
 
+def former_topic(name):
+    """Resolve retired subtopics through the surviving topic's aliases."""
+    key = topics.key(name)
+    active = []
+    retired = False
+    for topic in Topic.objects.only('name', 'aliases', 'discarded'):
+        if key not in {topics.key(v) for v in [topic.name, *topic.aliases]}:
+            continue
+        if topic.discarded:
+            retired = True
+        else:
+            active.append(topic)
+    if retired:
+        if len(active) == 1:
+            return active[0]
+        raise ValueError('This topic was deleted. Choose another subject.')
+    return None
+
+
 def set_parent(topic, value):
     parent = lookup(value) if value else None
     if parent and (parent.pk == topic.pk or parent.parent_id or
@@ -325,6 +290,40 @@ def move(source, target, body):
     target.save()
 
 
+@transaction.atomic
+def refile(source_id, target_id, *, intervals=(), products=()):
+    """Move specified curated material without treating the subjects as synonyms."""
+    lock()
+    source, target = lookup(str(source_id)), lookup(str(target_id))
+    if source == target:
+        raise ValueError('Choose a different topic.')
+    refs = source.products.filter(pk__in=products)
+    links = source.links.filter(intervals__in=intervals)
+    if (set(links.values_list('intervals', flat=True)) != set(intervals)
+            or set(refs.values_list('pk', flat=True)) != set(products)):
+        raise ValueError('Check the source intervals and artifacts.')
+    turns = set(links.values_list('turn', flat=True)) | set(refs.values_list('turn', flat=True))
+    existing = {r.turn: r for r in target.links.filter(turn__in=turns)}
+    donors = list(source.links.filter(turn__in=turns).prefetch_related('intervals'))
+    if len(donors) != len(turns) or any(r.accepted is False for r in [*donors, *existing.values()]):
+        raise ValueError('Missing source or reader exclusion.')
+    for link in donors:
+        dest = existing.get(link.turn)
+        if not dest:
+            dest = Association.objects.create(topic=target, stamp=link.stamp, turn=link.turn,
+                artifacts=link.artifacts, reason='Curated assignment')
+        selected = [i for i in link.intervals.all() if i.pk in intervals]
+        if selected:
+            dest.intervals.add(*selected)
+            link.intervals.remove(*selected)
+    # Keep previously curated titles on identical destinations. If the source
+    # stays active, resolve duplicates explicitly before requesting the move.
+    if target.products.filter(url__in=refs.values('url')).exists():
+        raise ValueError('This destination already has a title on the target.')
+    refs.update(topic=target)
+    return dict(intervals=len(intervals), products=len(products), turns=len(turns))
+
+
 def merge(source, target):
     if target.pk == source.pk:
         raise ValueError("Choose a different topic.")
@@ -345,7 +344,8 @@ def merge(source, target):
     source.links.exclude(turn__in=existing).update(topic=target)
     # A hidden reference at the destination must not mask a visible one.
     # Preserve the original records of the retired topic.
-    allowed = visible().filter(topic=target, turn__in=sources().values('pk')).values('turn')
+    allowed = target.links.exclude(accepted=False).filter(
+        turn__in=sources().values('pk')).values('turn')
     live_urls = set(target.products.filter(turn__in=allowed).values_list('url', flat=True))
     for ref in source.products.filter(turn__in=allowed):
         if ref.url not in live_urls:
@@ -362,6 +362,8 @@ def change(body):
     if op in ('create', 'rename'):
         name = checked_name(body.get('name'))
         topic = Topic() if op == 'create' else lookup(body.get('id'))
+        if former_topic(name):
+            raise ValueError('This name already belongs to another topic.')
         if any(topics.key(other) == topics.key(name) for other in
                Topic.objects.filter(discarded=False).exclude(pk=topic.pk).values_list('name', flat=True)):
             raise ValueError("That topic already exists.")
@@ -375,6 +377,10 @@ def change(body):
         topic = lookup(body.get('id'))
     if op == 'create' and body.get('parent'):
         set_parent(topic, body['parent'])
+    if op in ('parent', 'discard') and 'expected_parent' in body:
+        expected = str(topic.parent_id) if topic.parent_id else None
+        if body['expected_parent'] != expected:
+            raise ValueError('This topic moved in another view. Refresh and try again.')
     if op == 'parent':
         set_parent(topic, body.get('parent'))
     elif op == 'move':
@@ -386,7 +392,12 @@ def change(body):
     elif op == 'discard':
         if topic.children.filter(discarded=False).exists():
             raise ValueError('Move the subtopics before discarding this topic.')
-        topic.discarded = True
+        if topic.parent_id:
+            parent = lookup(str(topic.parent_id))
+            merge(topic, parent)
+            topic = parent
+        else:
+            topic.discarded = True
     elif op in ('assign', 'remove') or (op == 'create' and body.get('turn')):
         turn = body.get('turn')
         if not isinstance(turn, str) or len(turn) > 36:
@@ -415,6 +426,9 @@ def edit(request):
         body = json.loads(request.body)
         if not isinstance(body, dict):
             raise ValueError("Invalid action.")
+        if body.get('action') == 'discard' and (
+                body.get('confirmed') is not True or 'expected_parent' not in body):
+            raise ValueError('Confirm deletion of the selected topic.')
         if body.get('action') == 'tag':
             from .scroll_tags import set_tag
             return JsonResponse(set_tag(body.get('turn'), body.get('tag'), body.get('enabled'),
@@ -422,122 +436,3 @@ def edit(request):
         return JsonResponse({'id': change(body)})
     except ValueError as error:
         return JsonResponse({'error': str(error)}, status=400)
-
-
-@transaction.atomic
-def observe(days, seed, dry_run, incremental=False, *, discover=True):
-    with connection.cursor() as cursor:
-        cursor.execute("SET LOCAL statement_timeout = '12s'")
-    lock()
-    now = time.time()
-    checkpoint = SysConfig.objects.filter(pk='dialog_topic_pass').first()
-    last = checkpoint.timestamp_modified if checkpoint else 0
-    edited = Topic.objects.filter(automatic=False, changed__gte=last).exists()
-    if incremental and not edited and now - last < 3600:
-        # The partial modification index also covers delayed delivery.
-        from .scroll import dialog_rows
-        if not dialog_rows().filter(context_id=CURRENT_DIALOG_CONTEXT,
-                                    timestamp_modified__gte=last - 30).exists():
-            return dict(turns=0, new_topics=0, new_links=0)
-    # Follow new exchanges on a short rolling window. After an edit, revisit
-    # the full seed interval with the corrected examples.
-    if edited:
-        days = max(days, 7)
-    since = now - days * 86400
-    changed = Q(timestamp_created__gte=since)
-    if incremental and last:
-        changed |= Q(timestamp_modified__gte=last - 30)
-    rows = sources(boundaries=True).filter(changed).order_by('timestamp_created', 'id')
-    fields = ('pk', 'timestamp_created', 'data__session_id', 'data__role', 'content',
-              'data__scroll_links', 'data__hostname', 'data__phase')
-    from .scroll import _sessions
-    _, groups_by_name, _ = _sessions(int(time.monotonic() // 60))
-    names = {}
-    for name, natives in groups_by_name.items():
-        for native in natives:
-            names.setdefault(native, name)
-    titles, turns = {}, {}
-    boundaries = defaultdict(int)
-    for pk, stamp, session, role, text, labels, host, phase in rows.values_list(*fields).iterator(500):
-        # Peer messages start a new exchange but are never training text.
-        if role == 'peer':
-            boundaries[host, session] += 1
-            continue
-        text = dialog_text(role, text)
-        if phase == 'commentary' or not text.strip():
-            continue
-        stream = (host, session or pk, boundaries[host, session])
-        turns[pk] = topics.Turn(pk, stamp, stream, role, text, names.get(session, session or pk))
-        if labels:
-            titles[pk] = labels
-    groups, spellings = topics.exchanges(turns.values())
-    catalogue = list(Topic.objects.all())
-    known = [term for t in catalogue for term in [t.name, *t.aliases]]
-    for name, aliases in seed.items():
-        if name not in known:
-            catalogue.append(Topic(name=checked_name(name), aliases=[checked_name(a) for a in aliases]))
-            known.extend([name, *aliases])
-    if discover:
-        # The operator's own name recurs in handoffs between sessions.
-        speaker = dialog_attribution({'role': 'user'})['speaker'].split(' · ')[0]
-        # A correction widens the matching pass, not the discovery backlog.
-        fresh = {phrase for group in groups if group.turns[-1].time >= last
-                 for phrase in group.phrases} if incremental else None
-        for name in topics.discover(groups, spellings, [*known, speaker]):
-            if fresh is None or topics.key(name) in fresh:
-                catalogue.append(Topic(name=name))
-    terms, new = {}, {}
-    for index, item in enumerate(catalogue, 1):
-        if item.discarded:
-            continue
-        ident = item.pk or -index
-        terms[ident] = [item.name, *item.aliases]
-        if not item.pk:
-            new[ident] = item
-    decisions = list(Association.objects.filter(accepted__isnull=False, topic__discarded=False)
-                     .values_list('turn', 'topic_id', 'accepted'))
-    examples = defaultdict(list)
-    bodies = {pk: (body, names.get(session, session or pk))
-              for pk, body, session in sources().filter(pk__in=[d[0] for d in decisions]).values_list(
-                  'pk', 'content', 'data__session_id')}
-    # The same incidental label is often repeated in discussion of a bad
-    # suggestion. Require independent evidence in this session from now on.
-    discounted, confirmed = defaultdict(set), defaultdict(set)
-    for pk, ident, accepted in decisions:
-        if pk not in bodies:
-            continue
-        body, scope = bodies[pk]
-        examples[ident].append((accepted, body))
-        words = ' ' + topics.key(body) + ' '
-        evidence = confirmed if accepted else discounted
-        for term in terms[ident]:
-            phrase = topics.key(term)
-            if f' {phrase} ' in words:
-                evidence[scope, ident].add(phrase)
-    for key, phrases in confirmed.items():
-        discounted[key].difference_update(phrases)
-    proposals = {(pk, ident): reason for pk, ident, reason in
-                 topics.associations(groups, terms, examples, discounted=discounted)}
-    prior = {(pk, ident): accepted for pk, ident, accepted in Association.objects.filter(
-        stamp__gte=since, topic__discarded=False).values_list('turn', 'topic_id', 'accepted')}
-    additions = proposals.keys() - prior.keys()
-    generated = {ident for _, ident in additions if ident in new}
-    summary = dict(turns=len(turns), new_topics=len(generated), new_links=len(additions))
-    if dry_run:
-        return summary
-    from .scroll_tags import index
-    index(turns)
-    for ident in generated:
-        new[ident].changed = now
-        new[ident].save()
-    links = {}
-    batch = []
-    for pk, ident in additions:
-        if pk not in links:
-            links[pk] = topics.artifacts(turns[pk].text, titles.get(pk, {}))
-        batch.append(Association(topic_id=new[ident].pk if ident < 0 else ident,
-            turn=pk, reason=proposals[pk, ident][:120], stamp=turns[pk].time, artifacts=links[pk]))
-    Association.objects.bulk_create(batch, batch_size=500)
-    SysConfig.objects.update_or_create(key='dialog_topic_pass', defaults={
-        'timestamp_modified': now, 'value': str(now)})
-    return summary

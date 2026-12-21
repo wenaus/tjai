@@ -469,8 +469,8 @@ Install and registration are in
 Use `tag_dialog_turn(turn_id, tag)` with an exact recorded ID for material
 worth retrieving across topics. Choose Status for a substantive report,
 Design for weighing alternatives, Idea for a proposal, Decision for an
-agreement or Guidance for reusable instructions. The observer picks up
-explicit headings. Artifact follows registered sources. The reader can
+agreement or Guidance for reusable instructions. The scheduled reviewer can also
+assign tags. Artifact follows registered sources. The reader can
 correct a tag with the + on the turn. Reader exclusions take priority.
 
 For Handoff, supply `notes` written for the reader and the next session.
@@ -491,7 +491,7 @@ To end at the current prompt, supply your TJAI session UUID in `session_id`
 instead of `last`. Keep the boundaries tight within one native session.
 Use tags or artifacts for isolated reports and decisions.
 Reusing the first ID revises that interval. Reader exclusions take precedence.
-The minute job can suggest search matches but cannot promote them to the plot.
+Only filed work and reader assignments appear in topic results.
 
 Scroll supports one level of subtopics. In Edit, use Add subtopic for a
 new subject or Move under for an existing one. Make top-level topic

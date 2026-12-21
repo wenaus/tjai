@@ -1,6 +1,5 @@
 """Private cross-topic filters on individual dialog turns."""
 from collections import defaultdict
-import re
 
 from django.db import transaction
 from django.db.models import Count, F
@@ -10,25 +9,6 @@ from .scroll_topics import lock, sources, visible
 
 
 TAGS = ('Status', 'Artifact', 'Design', 'Idea', 'Decision', 'Guidance', 'Handoff')
-_HEADING = re.compile(
-    r'(?im)^[ \t]*(?:#{1,4} +)?(?:\*\*)?(?:current |project |LLM |agent )?'
-    r'(status(?: (?:at|as of) [^:\n]{0,40}(?::\d\d[^:\n]{0,20})?)?|'
-    r'design(?: options| alternatives| trade-offs)?|idea|decision|guidance)'
-    r'(?:\*\*)?[ \t]*(?::|[—–]|$)')
-
-
-def suggestions(text):
-    """Prefer explicit section headings over mentions in ordinary prose."""
-    prose = re.sub(r'(?ms)^(?:~~~|\x60\x60\x60).*?(?:^(?:~~~|\x60\x60\x60)|\Z)', '', text)
-    return {m[1].split()[0].title() for m in _HEADING.finditer(prose)
-            if prose[m.end():].strip(" *\t\r\n")}
-
-
-def index(turns):
-    candidates = [DialogTurnTag(turn=pk, tag=tag)
-                  for pk, turn in turns.items() if turn.role == 'assistant'
-                  for tag in suggestions(turn.text)]
-    DialogTurnTag.objects.bulk_create(candidates, ignore_conflicts=True, batch_size=500)
 
 
 def artifact_links():

@@ -256,24 +256,12 @@ The action agent automatically prunes `action_agent` and `system_health` log ent
 
 ## Personal Scroll topics
 
-Only the personal site's superuser gets the Topics row or can query and edit
-the index. The viewer and local discovery code come from the pinned TeamComms
-package. Names, aliases, corrections, URL references and turn IDs live in two
-TJAI tables (migration 0037). Discovery leaves the source entries and tags
-alone. It reads personal prompts and replies, skips commentary, unattended
-sessions and imported team messages, and makes no outbound requests.
-
-From the deployed site, preview and then run a seven-day pass with
-`./.venv/bin/python manage.py observe_dialog --days 7 --dry-run` and the same
-command without `--dry-run`. Optional `--seed-stdin` accepts a private JSON
-object mapping names to lists of aliases. Keep this input out of the repo.
-Output consists of counts. Runs are atomic and preserve previous corrections.
-
-The scheduled observer runs with `--incremental --known-only`, leaving
-new topic creation to the reviewer. It checks once a minute, scans a rolling day on new
-activity, catches up hourly during idle periods and revisits seven days after
-an edit. The dialog_topic_pass SysConfig timestamp records the last completed
-pass. A failure appears in AppLog under observe_dialog.
+Only the personal site's superuser can see or edit the topic index.
+The scheduled reviewer and assistants classify dialog. The reader can
+assign or exclude individual turns. A turn belongs to a topic through
+a curated interval, a registered artifact or a reader assignment.
+Existing keyword matches alone no longer count. The old keyword observer
+has been retired. Keep private topic names and source data out of the repo.
 
 ### Personal Scroll curation
 
@@ -332,8 +320,12 @@ does not prove a client produced a Stop event. Compare source and last-write
 times if a session appears behind. Live Scroll checks the loaded records by
 revision and shows a link for earlier updates outside the loaded page.
 
-Select a topic for its history and links across sessions. Active topics show
-first, with All for the full list. Use + Topic to create one and drag it to a
-turn. The + on a turn also lets you assign, confirm or remove a topic. Dashes
-mark suggestions and solid underlines mark assignments. Edit on a selected
-topic offers rename, merge and discard.
+Select a topic for its history and links across sessions. Browse topics
+includes work outside the plotted window. On the Artifacts line, the clock
+and A↓Z sort the topic rows by recent activity or name within each level.
+Drag a name onto a turn to assign it or onto a top-level topic to make
+it a subtopic. Undo move reverses that change. Edit can also detach it.
+
+The red × asks for confirmation. Deleting a subtopic folds its material
+into the parent. Move any children before deleting a top-level topic.
+Retired names remain reserved. The source dialog and tags are preserved.

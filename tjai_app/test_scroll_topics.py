@@ -12,7 +12,7 @@ from .comms_models import LLMSession
 from .dialog_artifacts import catalogue, register
 from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
 from .models import Context, DialogTopic, Entry, Tag
-from .scroll_topics import change, observe
+from .scroll_topics import change
 
 
 class TopicTest(TestCase):
@@ -126,8 +126,10 @@ class TopicTest(TestCase):
         topic = change(dict(action='create', name='Receiver'))
         curate('Calibrate station', [topic], self.ids[32], self.ids[39])
         register([dict(url='https://example.org/out', title='Test chart', topics=[topic], turn_id=self.ids[34])])
-        observe(7, {}, False)
         feed = reverse('scroll_feed')
+        self.assertFalse(self.client.get(feed, {'tag':'Status'}).json()['turns'])
+        for i in (35, 55):
+            set_tag(self.ids[i], 'Status', True)
         def hits(tag, **scope):
             return self.client.get(feed, dict(tag=tag, **scope)).json()['turns']
         self.assertEqual(len(hits('Status')), 2)
@@ -145,7 +147,6 @@ class TopicTest(TestCase):
         result = self.client.post(reverse('scroll_topics'), dict(action='tag', turn=self.ids[35],
                                   tag='Status', enabled=False), content_type='application/json')
         self.assertEqual(result.status_code, 200)
-        observe(7, {}, False)
         self.assertFalse(hits('Status', session='left'))
         with self.assertRaises(ValueError):
             set_tag(self.ids[35], 'Status', True)
@@ -171,7 +172,7 @@ class TopicTest(TestCase):
         poll = self.client.get(feed, dict(query, after=self.ids[38])).json()
         self.assertEqual(poll['turns'], [])
         key = change(dict(action='create', name='Measurements'))
-        curate('Receiver setup', [key], self.ids[32], self.ids[36])
+        curate('Receiver setup', [key], self.ids[32], self.ids[38])
         topic = self.client.get(feed, dict(query, topic=key)).json()
         self.assertEqual([t['id'] for t in topic['turns']], self.ids[32:35] + self.ids[36:39])
         self.assertEqual(topic['turns'][-2]['text'], 'Actual reply')
@@ -233,28 +234,56 @@ class TopicTest(TestCase):
         self.assertEqual(view(tag='Design')['sessionChoices'], ['active-one'])
         self.assertEqual(view(start=int(now)-30, until=int(now)+1)['sessionChoices'], ['busy'])
 
-    def test_rejected_alias_in_restarted_session(self):
-        from .scroll import _sessions
-        self.addCleanup(_sessions.cache_clear)
-        for native in ['left', 'right']:
-            LLMSession.objects.create(id=str(uuid4()), native_id=native, host='testhost',
-                client='test', name='fixture', last_seen=timezone.now())
-        _sessions.cache_clear()
-        topic = DialogTopic.objects.create(name='Astronomy', aliases=['mercury', 'orbit'], changed=time.time())
-        Entry.objects.filter(pk=self.ids[0]).update(content='Mercury is an incorrect topic here.')
-        Entry.objects.filter(pk=self.ids[46]).update(content='Why is Mercury still displayed?')
-        Entry.objects.filter(pk=self.ids[50]).update(content='Calculate the orbit of Mercury.')
-        other = Entry.objects.get(pk=self.ids[60])
-        other.data['session_id'] = 'independent'
-        other.content = 'Map Mercury.'
-        other.save()
-        change(dict(action='remove', id=str(topic.pk), turn=self.ids[0]))
-        observe(7, {}, False)
-        hits = set(topic.links.exclude(accepted=False).values_list('turn', flat=True))
-        self.assertNotIn(self.ids[46], hits)
-        self.assertNotIn(self.ids[47], hits)
-        self.assertIn(self.ids[50], hits)
-        self.assertIn(self.ids[60], hits)
+    def test_topic_move_and_delete(self):
+        from .dialog_intervals import curate
+        from .dialog_curation import new_subject
+        from .dialog_artifacts import resolve
+        from .models import DialogInterval
+        url = reverse('scroll_topics')
+        def post(**args):
+            return self.client.post(url, args, content_type='application/json')
+
+        root = change(dict(action='create', name='Observatory'))
+        key = change(dict(action='create', name='Mirror alignment'))
+        curate('Align the second mirror', [key], self.ids[0], self.ids[5])
+        register([dict(url='https://example.org/data', title='Alignment plate', topics=[key], turn_id=self.ids[2])])
+        move = dict(action='parent', id=key, parent=root, expected_parent=None)
+        self.assertEqual(post(**move).status_code, 200)
+        self.assertEqual(post(**move).status_code, 400)
+        self.assertEqual(post(action='parent', id=key, parent=None, expected_parent=root).status_code, 200)
+        self.assertEqual(post(**move).status_code, 200)
+        self.assertEqual(post(action='discard', id=root, confirmed=True, expected_parent=None).status_code, 400)
+        self.assertEqual(post(action='discard', id=key, expected_parent=root).status_code, 400)
+        self.assertEqual(post(action='discard', id=key, confirmed=True, expected_parent=None).status_code, 400)
+        self.assertEqual(post(action='discard', id=key, confirmed=True, expected_parent=root).json(), {'id':root})
+        self.assertEqual(DialogInterval.objects.get().links.filter(topic_id=root).count(), 6)
+        self.assertEqual(len(catalogue(root)['artifacts']), 1)
+        self.assertEqual(new_subject('Mirror alignment'), int(root))
+        self.assertEqual(resolve('MIRROR   Alignment', True).pk, int(root))
+        with self.assertRaises(ValueError):
+            change(dict(action='create', name='mirror alignment'))
+        self.assertEqual(post(action='discard', id=root, confirmed=True, expected_parent=None).status_code, 200)
+        for former in ('Observatory', 'Mirror Alignment'):
+            with self.assertRaises(ValueError):
+                resolve(former, True)
+            with self.assertRaises(ValueError):
+                new_subject(former)
+        self.assertEqual(Entry.objects.filter(pk__in=self.ids).count(), 65)
+
+    def test_refile(self):
+        from .dialog_intervals import curate
+        from .models import DialogInterval
+        from .scroll_topics import refile, visible
+        source = change(dict(action='create', name='Receiver'))
+        target = change(dict(action='create', name='Observatory'))
+        curate('Select the location', [source], self.ids[0], self.ids[5])
+        interval = DialogInterval.objects.get()
+        saved = register([dict(url='https://example.org/map', title='Site map', topics=[source], turn_id=self.ids[0])])
+        change(dict(action='assign', id=target, turn=self.ids[0]))
+        refile(source, target, intervals=[interval.pk], products=[saved['saved'][0]['id']])
+        self.assertEqual(visible().filter(topic_id=target).count(), 6)
+        self.assertFalse(visible().filter(topic_id=source).exists())
+        self.assertEqual(len(catalogue(target)['artifacts']), 1)
 
     def test_timeline_artifacts(self):
         feed = reverse('scroll_feed')
@@ -291,23 +320,12 @@ class TopicTest(TestCase):
             return [t['id'] for t in data['turns']]
 
         fixed = dict(start=int(time.time()) - 7200, until=int(time.time()))
-        self.assertEqual(turns(), self.ids[32:40])
-        self.assertEqual(turns(**fixed), self.ids[32:37])
-        self.assertEqual(turns(**fixed, live=1), self.ids[32:40])
-        self.assertEqual(turns(interval=self.ids[32]), self.ids[32:37])
-        self.assertFalse(topic.links.filter(turn=self.ids[39]).exists())
-        for row in Entry.objects.filter(pk__in=self.ids[32:40]):
-            row.data['client'] = 'claude-code'
-            row.save(update_fields=['data'])
-        peer = Entry.objects.get(pk=self.ids[38])
-        peer.data.update(role='peer', client='claude')
-        peer.save(update_fields=['data'])
-        self.assertEqual(turns(), self.ids[32:38])
-        peer.data['role'] = 'user'
-        peer.save(update_fields=['data'])
-        change(dict(action='remove', id=key, turn=self.ids[37]))
-        self.assertEqual(turns(), self.ids[32:37] + self.ids[38:40])
-        change(dict(action='create', name='Plans', turn=self.ids[38]))
+        # Neither a keyword nor being the next turn constitutes membership.
+        for options in ({}, fixed, dict(fixed, live=1), dict(interval=self.ids[32])):
+            self.assertEqual(turns(**options), self.ids[32:37])
+        change(dict(action='assign', id=key, turn=self.ids[38]))
+        self.assertEqual(turns(), self.ids[32:37] + [self.ids[38]])
+        change(dict(action='remove', id=key, turn=self.ids[38]))
         self.assertEqual(turns(), self.ids[32:37])
 
     def test_file_subtopic(self):
@@ -406,8 +424,7 @@ class TopicTest(TestCase):
     def test_timeline(self):
         from .dialog_intervals import curate
         feed = reverse('scroll_feed')
-        observe(7, {}, False)
-        key = str(DialogTopic.objects.get().pk)
+        key = change(dict(action='create', name='Relay'))
         # Further prompts can arrive before an assistant sends a final reply.
         for row in Entry.objects.filter(pk__in=self.ids[1:10:2]):
             row.data['phase'] = 'commentary'
@@ -423,7 +440,6 @@ class TopicTest(TestCase):
         curate('Choose an antenna', [key], self.ids[6], self.ids[9])
         change(dict(action='remove', id=key, turn=self.ids[3]))
         curate('Explain the signal drift', [key, secondary], self.ids[0], self.ids[4])
-        observe(7, {}, False)
         params = dict(hours='24', topic=key, interval=self.ids[0])
         data = self.client.get(feed, params).json()
         result = data['topics']
@@ -464,15 +480,14 @@ class TopicTest(TestCase):
         self.assertNotIn('catalogue', self.client.get(feed).json()['topics'])
 
     def test_private_history(self):
-        self.assertEqual(observe(7, {}, True, discover=False)['new_topics'], 0)
-        self.assertGreater(observe(7, {}, True)['new_topics'], 0)
         self.assertFalse(DialogTopic.objects.exists())
-        observe(7, {}, False)
+        key = change(dict(action='create', name='Telemetry', turn=self.ids[0]))
+        change(dict(action='assign', id=key, turn=self.ids[-2]))
         subject = DialogTopic.objects.get()
         key = str(subject.pk)
         feed = reverse('scroll_feed')
         history = self.client.get(feed, {'topic':key}).json()
-        self.assertEqual(len(history['turns']), 60)
+        self.assertEqual(len(history['turns']), 2)
         self.assertEqual({t['session'] for t in history['turns']}, {'left', 'right'})
         self.assertEqual(history['topics']['artifacts'], [])
         self.assertEqual(history['topics']['links'], {'https://example.org/guide':'Reference'})
@@ -493,9 +508,8 @@ class TopicTest(TestCase):
         with self.assertRaises(ValueError):
             register([item])
         other = change(dict(action='create', name='Measurements', turn=self.ids[-1]))
-        observe(7, {}, False)
         self.assertFalse(subject.links.get(turn=self.ids[0]).accepted)
-        self.assertGreater(DialogTopic.objects.get(pk=other).links.count(), 1)
+        self.assertEqual(DialogTopic.objects.get(pk=other).links.count(), 1)
         register([dict(item, topics=[other], turn_id=self.ids[-1])])
         change(dict(action='merge', id=other, target=key))
         self.assertTrue(subject.links.get(turn=self.ids[-1]).accepted)
@@ -505,5 +519,4 @@ class TopicTest(TestCase):
         self.assertEqual(self.client.get(feed, {'topic':key}).status_code, 400)
         self.assertEqual(self.client.post(reverse('scroll_topics'), {}).status_code, 403)
         change(dict(action='discard', id=key))
-        observe(7, {}, False)
         self.assertFalse(DialogTopic.objects.filter(discarded=False).exists())

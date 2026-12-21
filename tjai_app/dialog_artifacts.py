@@ -10,7 +10,7 @@ from django.db.models import F
 from teamcomms.ui.topics import artifacts
 from .comms_models import LLMSession
 from .models import DialogArtifact, DialogTopic
-from .scroll_topics import checked_name, family, lock, sources, visible
+from .scroll_topics import checked_name, family, former_topic, lock, sources, visible
 
 
 def products(topic, authorized=None):
@@ -42,6 +42,8 @@ def resolve(value, create=False):
     name = checked_name(value)
     query = {'pk': int(name)} if name.isdecimal() and len(name) <= 18 else {'name__iexact': name}
     topic = DialogTopic.objects.filter(**query).first()
+    if (topic is None or topic.discarded) and not name.isdecimal():
+        topic = former_topic(name)
     if topic is None and create and not name.isdecimal():
         return DialogTopic.objects.create(name=name, changed=time.time(), automatic=False)
     if not topic or topic.discarded:
