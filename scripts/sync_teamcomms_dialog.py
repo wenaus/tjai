@@ -169,9 +169,32 @@ def sync_board(args, source, state):
             raise ValueError('Team board cursor did not advance')
         offset = following
     # Drop archived or untagged copies from Scroll only after a complete read.
-    retired = revisions.keys() - seen
+    retired = set(known.values_list('data__tc_entry', flat=True)) - seen
     if retired:
         known.filter(data__tc_entry__in=list(retired)).update(deleted_at=time.time())
+
+    # A minute can contain several edits. Fill gaps newest first and cap the
+    # extra connector calls so catch-up does not monopolize the importer.
+    from django.db.models import Count
+    from tjai_app.models import TeamBoardRevision
+    from tjai_app.scroll_boards import cache_revision
+    budget = 6
+    for pk, key, latest, count in known.annotate(n=Count('teamboardrevision')).values_list(
+            'pk', 'data__tc_entry', 'data__tc_revision', 'n'):
+        if count >= latest or key not in seen:
+            continue
+        numbers = set(TeamBoardRevision.objects.filter(entry_id=pk).values_list('number', flat=True))
+        for number in range(latest, 0, -1):
+            if number in numbers:
+                continue
+            record = call(args, 'get_entry', {'entry_id': key, 'revision': number, 'max_content_length': 40000})
+            if record['entry_id'] != key or record['revision'] != number:
+                raise ValueError('Team board revision changed identity')
+            author = identities.get(record['author_id'], {}).get('participant_name', 'TeamComms')
+            cache_revision(pk, record, author)
+            budget -= 1
+            if not budget:
+                return
 
 
 def session_presence(args, owner):

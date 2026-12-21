@@ -1,5 +1,6 @@
 """Whiteboard entries presented alongside dialog, never recorded as dialog."""
 from datetime import datetime
+from difflib import SequenceMatcher
 import json
 import re
 import time
@@ -14,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .dialog_context import TEAM_BOARD_CONTEXT
-from .models import Context, Entry, SysConfig, Tag
+from .models import Context, Entry, SysConfig, Tag, TeamBoardRevision
 
 MY = '_myboard'
 TC = '_tcboard'
@@ -68,6 +69,35 @@ def board_turn(row, user_id, access):
                 href=href, revision=row.timestamp_modified)
 
 
+def board_history(body, user_id):
+    """Only active TC projections are addressable. Never persist the draft."""
+    row = Entry.objects.filter(board_filter([TC], user_id), pk=str(uuid.UUID(body['id']))).first()
+    if not row:
+        return JsonResponse({'error': 'Board item unavailable.'}, status=404)
+    revisions = TeamBoardRevision.objects.filter(entry=row)
+    latest = row.data['tc_revision']
+    visible = revisions.filter(content__isnull=False)
+    if body['action'] == 'history':
+        before = body.get('before', latest + 1)
+        if type(before) is not int or not 1 <= before <= latest + 1:
+            raise ValueError
+        page = list(visible.filter(number__lt=before).order_by('-number')
+                    .values('number', 'timestamp', 'author', 'restored')[:26])
+        return JsonResponse({'revisions': page[:25], 'latest': latest,
+                             'more': len(page) > 25, 'pending': revisions.count() < latest})
+    number = body.get('number')
+    text = body.get('text')
+    if (type(number) is not int or not 1 <= number <= latest or
+            not isinstance(text, str) or len(text) > 40000):
+        raise ValueError
+    version = visible.filter(number=number).first()
+    if not version:
+        return JsonResponse({'error': 'Revision unavailable.'}, status=404)
+    old = version.content.replace('\r\n', '\n').replace('\r', '\n')
+    changes = SequenceMatcher(None, old.split('\n'), text.split('\n')).get_opcodes()
+    return JsonResponse({'title': version.title, 'content': old, 'changes': changes})
+
+
 @login_required
 @never_cache
 @require_POST
@@ -78,6 +108,8 @@ def save(request):
         body = json.loads(request.body)
         if not isinstance(body, dict):
             raise ValueError
+        if body.get('action') in ('history', 'compare'):
+            return board_history(body, request.user.pk)
         content = body.get('text')
         if body.get('action') == 'preview':
             from teamcomms.ui.rendering import render_body
@@ -144,6 +176,19 @@ def save(request):
         return JsonResponse({'error': 'Invalid item or source turn.'}, status=400)
 
 
+def cache_revision(pk, entry, author):
+    state = entry['state']
+    visible = TAG in state['tags'] and state['status'] == 'active'
+    content = re.sub(r'\n\n<!-- scroll-ref:[0-9a-f-]{36} -->\s*$', '', state['content']) if visible else None
+    if entry.get('next_content_offset') is not None:
+        raise ValueError('Incomplete board revision')
+    TeamBoardRevision.objects.get_or_create(
+        entry_id=pk, number=entry['revision'], defaults=dict(
+            author=author, timestamp=datetime.fromisoformat(entry['created_at']),
+            restored=bool(entry.get('restored_from')), content=content,
+            title=(state.get('title') or '') if visible else None))
+
+
 def project(source, entry, author):
     """Refresh a local read-only copy. Revisions retain one stable Scroll ID."""
     identity = str(uuid.UUID(entry['entry_id']))
@@ -181,4 +226,5 @@ def project(source, entry, author):
             context=context, kind='memory', is_dirty=0, deleted_at=None))
         if created:
             Tag.objects.create(tag_name=TAG, entry=row)
+        cache_revision(pk, entry, author)
     return pk

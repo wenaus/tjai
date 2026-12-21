@@ -61,7 +61,7 @@ def page(request):
 @require_safe
 def asset(request, name):
     if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js', 'composer.js',
-                    'board-editor.css', 'board-editor.js', 'editor.js'):
+                    'board-editor.css', 'board-editor.js', 'board-history.js', 'editor.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})

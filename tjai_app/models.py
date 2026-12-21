@@ -356,6 +356,23 @@ class Notice(models.Model):
         ]
 
 
+class TeamBoardRevision(models.Model):
+    """Read-only TC snapshots. Personal EntryVersion numbers are unrelated."""
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE)
+    number = models.PositiveIntegerField()
+    author = models.TextField()
+    timestamp = models.DateTimeField()
+    restored = models.BooleanField()
+    # Null records a non-board revision without importing its text.
+    title = models.TextField(null=True)
+    content = models.TextField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['entry', 'number'], name='unique_tc_board_revision'),
+        ]
+
+
 class EntryVersion(models.Model):
     """Revision history for entries — snapshots previous state before each save."""
     entry = models.ForeignKey(

@@ -262,6 +262,17 @@ the publication preview and checks the original revision on save. The
 receipt returns to Scroll on a per-request browser channel. The minute
 importer updates the local board and records the title separately.
 
+**History** shows the TeamComms revision numbers, authors and save times.
+Compare a version with your draft in **Changes** or **Side by side**.
+**Back to editor** returns to the same text and undo history. With a clean
+draft, choose an older version and **Review restore**. Confirm on TeamComms
+to restore all fields as a new revision. A concurrent save blocks the restore.
+
+Scroll reads these versions from a separate local table, TeamBoardRevision.
+The importer records the current version and fills up to six missing versions
+per run, newest first. It stores no title or content for revisions outside
+the active board. The web process needs no TeamComms credential.
+
 The message projection uses context `co-teamcomms`, tag `teamcomms-dialog`, and stable entry
 IDs derived from installation and message UUID. Source content and timestamps
 are retained, role remains `peer`, and no import grants operator authority.
