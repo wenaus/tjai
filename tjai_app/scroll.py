@@ -13,7 +13,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from teamcomms.ui import scroll
-from . import scroll_topics
+from . import scroll_prompts, scroll_topics
 from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn
 from .scroll_seen import highlight
 from .comms_dialog import client_spellings
@@ -116,14 +116,20 @@ def _feed(params, user_id=None, *, personal_admin=False):
     # Leave earlier links and paging cursors usable even if they name a greeting.
     cursor = params.get('turn') or params.get('before') or params.get('after')
     minute = int(time.monotonic() // 60)
-    background = Q(data__session_id__isnull=False, data__session_id__in=_memory_jobs())
+    memory_jobs = set(_memory_jobs())
+    background = Q(data__session_id__isnull=False, data__session_id__in=memory_jobs)
     generated = background
     if params.get('turn') and base.filter(generated, pk=params['turn']).exists():
         generated = Q(pk__in=[])
     hidden = AI_HI | generated
     rows = base.exclude(hidden & ~Q(pk=cursor) if cursor else hidden).only(
         'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
+    targets = [s for s in scroll_prompts.targets() if s['native_id'] not in memory_jobs] if personal_admin else []
     names, groups, agents = _sessions(minute)
+    if any(names.get((s['native_id'], s['host'], s['client'])) != s['name'] for s in targets):
+        # A receiver can join or change its name between minute ticks.
+        _sessions.cache_clear()
+        names, groups, agents = _sessions(minute)
 
     def session_filter(keys):
         # The imported messages and shared transcript turns occupy their own
@@ -207,8 +213,22 @@ def _feed(params, user_id=None, *, personal_admin=False):
         Q(data__role__in=['user', 'assistant', 'peer', 'human']) |
         Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)).exclude(content='').order_by('-timestamp_created', '-id')
     identity = ('data__session_id', 'data__hostname', 'data__client', 'context_id')
-    if participants is not None:
-        activity = participants.order_by().values_list(*identity).annotate(latest=Max('timestamp_created'))
+    # Apply content filters across sessions, before narrowing to the selected
+    # stream. Other matching sessions remain available for a quick switch.
+    matching = participants
+    window = scroll.time_bounds(params)
+    if personal_admin and not boards and (q or tag or window):
+        if matching is None:
+            matching = newest
+        if q:
+            matching = matching.filter(match)
+        if tag:
+            matching = tagged(matching, tag)
+            window = bounds
+        if window:
+            matching = matching.filter(timestamp_created__gte=window[0], timestamp_created__lt=window[1])
+    if matching is not None:
+        activity = matching.order_by().values_list(*identity).annotate(latest=Max('timestamp_created'))
     else:
         activity = newest.values_list(*identity, 'timestamp_created')[:240]
     for native, host, client, context, stamp in activity:
@@ -255,7 +275,15 @@ def _feed(params, user_id=None, *, personal_admin=False):
                           speaker=speaker, text=text,
                           href=reverse('entry_detail', args=[ref])))
     # Keep TeamComms reachable even when the recent window is all personal dialog.
-    extra = set(choices).union(streams, [TEAMCOMMS]) if participants is None else set()
+    extra = set(choices).union(streams, [TEAMCOMMS]) if matching is None else set()
+    # Busy streams can fill the entire 240-turn sample. All live destinations
+    # belong in the overview, even before their first prompt. Only an actual
+    # turn supplies an age. A topic still shows just its participants.
+    live = set()
+    if matching is None:
+        for s in targets:
+            live.add(identify(s['native_id'], s['host'], s['client'], scroll_topics.CURRENT_DIALOG_CONTEXT))
+        extra.update(live)
     for key in extra:
         if 'latest' in choices.get(key, {}):
             continue
@@ -264,7 +292,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if last:
             choices[identify(*last[:4])]['latest'] = last[4]
     # Metadata for a loaded card is not evidence of a selectable session.
-    session_choices = sorted(key for key, info in choices.items() if 'latest' in info)
+    session_choices = sorted(key for key, info in choices.items() if 'latest' in info or key in live)
     if TEAMCOMMS in choices:
         choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
     for key, label in BOARDS.items():
@@ -278,8 +306,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
-        from . import scroll_prompts
-        result['promptTargets'] = scroll_prompts.targets()
+        result['promptTargets'] = targets
         if params.get('receipt') and user_id is not None:
             result['promptReceipt'] = scroll_prompts.lookup(params['receipt'], user_id)
         from .scroll_tags import decorate

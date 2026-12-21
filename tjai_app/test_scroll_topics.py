@@ -173,6 +173,46 @@ class TopicTest(TestCase):
         alone.save(update_fields=['data'])
         self.assertNotIn('only-system', self.client.get(feed).json()['sessionChoices'])
 
+    def test_live_sessions_outside_activity_sample(self):
+        from .comms import register_session
+        from .scroll import _sessions
+        from .scroll_tags import set_tag
+        self.addCleanup(_sessions.cache_clear)
+        feed = reverse('scroll_feed')
+        now = time.time()
+
+        def view(**filters):
+            return self.client.get(feed, dict(hours=24, **filters)).json()
+
+        # More than 240 real turns have arrived since either operator last spoke.
+        rows = [Entry(id=str(uuid4()), kind='memory', context_id=CURRENT_DIALOG_CONTEXT,
+                      content='Recent exchange', timestamp_created=now-i/10, timestamp_modified=now,
+                      data=dict(role='assistant', session_id='busy', client='test')) for i in range(245)]
+        Entry.objects.bulk_create(rows)
+        Tag.objects.bulk_create([Tag(entry=row, tag_name=DIALOG_TAG) for row in rows])
+        self.assertEqual(view()['sessionChoices'], ['busy'])
+        for i, name in enumerate(['active-one', 'idle-one', 'new-one', 'background']):
+            native = str(uuid4())
+            register_session(native, name, 'desktop', 'codex', delivery='codex_app_server',
+                             state='active' if i == 0 else 'idle')
+            if i == 2:
+                continue
+            row = Entry.objects.get(pk=self.ids[i])
+            row.data.update(session_id=native, hostname='desktop', client='codex')
+            if i == 3:
+                row.data['role'] = 'harness'
+                row.content = '## Memory Writing Agent: Phase 2'
+            row.save()
+        data = view()
+        self.assertEqual(data['sessionChoices'], ['active-one', 'busy', 'idle-one', 'new-one'])
+        self.assertNotIn('latest', data['sessions']['new-one'])
+        self.assertEqual(data['sessions']['idle-one']['latest'], Entry.objects.get(pk=self.ids[1]).timestamp_created)
+        self.assertEqual(len(data['promptTargets']), 3)
+        self.assertEqual(view(q='beacon')['sessionChoices'], ['right'])
+        set_tag(self.ids[0], 'Design', True)
+        self.assertEqual(view(tag='Design')['sessionChoices'], ['active-one'])
+        self.assertEqual(view(start=int(now)-30, until=int(now)+1)['sessionChoices'], ['busy'])
+
     def test_rejected_alias_in_restarted_session(self):
         from .scroll import _sessions
         self.addCleanup(_sessions.cache_clear)
