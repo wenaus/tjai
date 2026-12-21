@@ -142,11 +142,20 @@ def _feed(params, user_id=None, *, personal_admin=False):
     topic_rows = rows if streams else (base.none() if boards else None)
     additional = None
     subject = params.get('topic')
+    participants = None
     if subject:
         if not personal_admin or boards:
             raise ValueError('Unavailable topic')
         subject = scroll_topics.lookup(subject)
-        rows = scroll_topics.selected_rows(rows, subject, params.get('interval'))
+        # Determine participation before narrowing by session, search or page.
+        participants = scroll_topics.selected_rows(scroll_topics.sources(), subject)
+        if 'hours' in params:
+            start, end = scroll_topics.timeline_bounds(params)
+            participants = participants.filter(timestamp_created__gte=start, timestamp_created__lt=end)
+        if params.get('interval'):
+            rows = scroll_topics.selected_rows(rows, subject, params['interval'])
+        else:
+            rows = rows.filter(pk__in=participants.values('pk'))
     elif boards or (q and not selected):
         notes = Entry.objects.filter(board_filter(boards or BOARDS, user_id)).only(
             'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')
@@ -184,10 +193,14 @@ def _feed(params, user_id=None, *, personal_admin=False):
     newest = base.exclude(AI_HI | background).filter(
         Q(data__role__in=['user', 'assistant', 'peer', 'human']) |
         Q(context_id=TEAMCOMMS_DIALOG_CONTEXT)).exclude(content='').order_by('-timestamp_created', '-id')
-    for native, host, client, context, stamp in newest.values_list(
-            'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created')[:240]:
-        key = identify(native, host, client, context)
-        choices[key].setdefault('latest', stamp)
+    identity = ('data__session_id', 'data__hostname', 'data__client', 'context_id')
+    if participants is not None:
+        activity = participants.order_by().values_list(*identity).annotate(latest=Max('timestamp_created'))
+    else:
+        activity = newest.values_list(*identity, 'timestamp_created')[:240]
+    for native, host, client, context, stamp in activity:
+        info = choices[identify(native, host, client, context)]
+        info['latest'] = max(stamp, info.get('latest', 0))
     state = sync_state()
     local = state.get('local_person_id')
     # The connector belongs to the personal site's operator, never to guest logins.
@@ -226,7 +239,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
                           speaker=speaker, text=row.content,
                           href=reverse('entry_detail', args=[ref])))
     # Keep TeamComms reachable even when the recent window is all personal dialog.
-    for key in set(choices).union(streams, [TEAMCOMMS]):
+    extra = set(choices).union(streams, [TEAMCOMMS]) if participants is None else set()
+    for key in extra:
         if 'latest' in choices.get(key, {}):
             continue
         last = newest.filter(session_filter([key])).values_list(

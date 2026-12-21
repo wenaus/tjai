@@ -53,13 +53,17 @@ def selected_rows(rows, topic, interval=None):
     return rows.filter(pk__in=matches.values('turn'))
 
 
-def activity(matches, params):
+def timeline_bounds(params):
     hours = int(params.get('hours', 24))
     if hours not in {1, 3, 6, 12, 24, 48, 72, 168, 336, 720}:
         raise ValueError('Unknown timeline range')
     now = (int(time.time()) // 60 + 1) * 60
     end = min(now, max(0, int(params.get('until') or now)))
-    start, end = time_bounds(params) or (end - hours * 3600, end)
+    return time_bounds(params) or (end - hours * 3600, end)
+
+
+def activity(matches, params):
+    start, end = timeline_bounds(params)
     rows = sources().filter(timestamp_created__gte=start, timestamp_created__lt=end)
     events = matches.filter(stamp__gte=start, stamp__lt=end, turn__in=rows.values('pk'))
     from .dialog_artifacts import timeline_products
@@ -91,7 +95,9 @@ def describe(turns, selected, session_rows=None, params=None):
         result['items'] = [t for t in ordered if t['count']]
     interval = None
     if params and 'hours' in params:
-        result['timeline'] = activity(matches, params)
+        # A topic name focuses the plot. A span still opens in its surrounding overview.
+        focused = selected and not params.get('interval')
+        result['timeline'] = activity(matches.filter(topic=selected) if focused else matches, params)
         if selected and params.get('interval'):
             spans = result['timeline']['lanes'].get(str(selected.pk), [])
             interval = next((span for span in spans if span['first'] == params['interval']), None)
@@ -106,6 +112,9 @@ def describe(turns, selected, session_rows=None, params=None):
             entries = entries.filter(pk__in=session_rows.order_by().values('pk'))
         if interval:
             entries = entries.filter(timestamp_created__range=(interval['start'], interval['end']))
+        elif 'timeline' in result and not params.get('interval'):
+            window = result['timeline']
+            entries = entries.filter(timestamp_created__gte=window['start'], timestamp_created__lt=window['end'])
         elif params and (bounds := time_bounds(params)):
             entries = entries.filter(timestamp_created__gte=bounds[0], timestamp_created__lt=bounds[1])
         fields = ('pk', 'timestamp_created', 'data__session_id', 'data__hostname', 'data__client')

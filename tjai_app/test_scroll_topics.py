@@ -108,6 +108,34 @@ class TopicTest(TestCase):
         change(dict(action='remove', id=other, turn=self.ids[0]))
         self.assertEqual(markers(), [])
 
+    def test_topic_focus(self):
+        from .dialog_intervals import curate
+        first = change(dict(action='create', name='Design'))
+        other = change(dict(action='create', name='Plans'))
+        unrelated = Entry.objects.get(pk=self.ids[-1])
+        unrelated.data['session_id'] = 'unrelated'
+        unrelated.save(update_fields=['data'])
+        curate('Choose a receiver', [first], self.ids[12], self.ids[16])
+        curate('Arrange an inspection', [other], self.ids[18], self.ids[21])
+        register([dict(url=f'https://example.org/{i}', title=f'Reference for turn {i}',
+                       topics=[topic], turn_id=self.ids[i])
+                  for i, topic in [(0,first), (12,first), (18,other), (44,first)]])
+        feed = reverse('scroll_feed')
+        query = dict(hours=1, session='left')
+        overview = self.client.get(feed, query).json()['topics']['timeline']
+        self.assertEqual(set(overview['lanes']), {first, other})
+        data = self.client.get(feed, dict(query, topic=first)).json()
+        topic = data['topics']
+        self.assertEqual(data['sessionChoices'], ['left', 'right'])
+        self.assertEqual(data['sessions']['left']['latest'], Entry.objects.get(pk=self.ids[16]).timestamp_created)
+        self.assertEqual(self.client.get(feed, dict(query, topic=other)).json()['sessionChoices'], ['left'])
+        self.assertIn('unrelated', self.client.get(feed, query).json()['sessionChoices'])
+        self.assertEqual(list(topic['timeline']['lanes']), [first])
+        self.assertEqual([row['id'] for row in data['turns']], self.ids[12:17])
+        self.assertEqual(topic['stats']['count'], 5)
+        self.assertEqual([r['turn'] for r in topic['timeline']['artifacts']], [self.ids[12]])
+        self.assertEqual([r['turn'] for r in topic['artifacts']], [self.ids[12]])
+
     def test_timeline(self):
         from .dialog_intervals import curate
         feed = reverse('scroll_feed')
