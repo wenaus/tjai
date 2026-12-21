@@ -473,6 +473,13 @@ class DialogAssociation(models.Model):
         constraints = [models.UniqueConstraint(fields=['turn', 'topic'], name='unique_turn_topic')]
 
 
+class DialogInterval(models.Model):
+    """A specific piece of work selected for later reading in personal Scroll."""
+    first = models.CharField(max_length=36, unique=True)
+    title = models.CharField(max_length=140)
+    links = models.ManyToManyField(DialogAssociation, related_name='intervals')
+
+
 class DialogArtifact(models.Model):
     """One deliberately named product per topic and destination."""
     topic = models.ForeignKey(DialogTopic, on_delete=models.CASCADE, related_name='products')

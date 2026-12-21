@@ -92,21 +92,35 @@ class TopicTest(TestCase):
         self.assertIn(self.ids[60], hits)
 
     def test_timeline(self):
+        from .dialog_intervals import curate
         feed = reverse('scroll_feed')
-        key = change(dict(action='create', name='Signals', turn=self.ids[0]))
-        for i in [1, 2, 50, 64]:
-            change(dict(action='assign', id=key, turn=self.ids[i]))
+        observe(7, {}, False)
+        key = str(DialogTopic.objects.get().pk)
         secondary = change(dict(action='create', name='Beacon', turn=self.ids[1]))
+        # Even a day full of repeated phrases is not a reading recommendation.
+        self.assertFalse(self.client.get(feed, {'hours':24}).json()['topics']['timeline']['lanes'])
+        with self.assertRaises(ValueError):
+            curate('Investigate signal drift', [key], self.ids[0], self.ids[1])
+        with self.assertRaises(ValueError):
+            curate('Different sessions', [key], self.ids[0], self.ids[42])
+        curate('Investigate signal drift', [key, secondary], self.ids[0], self.ids[4])
+        curate('Choose an antenna', [key], self.ids[6], self.ids[9])
+        change(dict(action='remove', id=key, turn=self.ids[3]))
+        curate('Explain the signal drift', [key, secondary], self.ids[0], self.ids[4])
+        observe(7, {}, False)
         params = dict(hours='24', topic=key, interval=self.ids[0])
-        result = self.client.get(feed, params).json()['topics']
+        data = self.client.get(feed, params).json()
+        result = data['topics']
         self.assertEqual(len(result['timeline']['lanes'][key]), 2)
-        self.assertEqual(result['interval']['last'], self.ids[2])
+        self.assertEqual(result['interval']['last'], self.ids[4])
+        self.assertEqual(result['interval']['title'], 'Explain the signal drift')
         self.assertEqual(result['interval']['topics'], [key, secondary])
-        self.assertEqual(result['stats']['count'], 3)
+        self.assertEqual(result['stats']['count'], 4)
+        self.assertEqual([t['id'] for t in data['turns']], self.ids[:3] + [self.ids[4]])
         start = int(result['interval']['start'])
         response = self.client.get(feed, dict(hours='24', start=start, until=start+70)).json()
         self.assertEqual([t['id'] for t in response['turns']], self.ids[:2])
-        self.assertEqual(response['topics']['timeline']['lanes'][key][0]['count'], 2)
+        self.assertFalse(response['topics']['timeline']['lanes'])
 
     def test_session_topics(self):
         feed = reverse('scroll_feed')

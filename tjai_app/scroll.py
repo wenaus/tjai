@@ -146,7 +146,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if not personal_admin or boards:
             raise ValueError('Unavailable topic')
         subject = scroll_topics.lookup(subject)
-        rows = scroll_topics.selected_rows(rows, subject)
+        rows = scroll_topics.selected_rows(rows, subject, params.get('interval'))
     elif boards or (q and not selected):
         notes = Entry.objects.filter(board_filter(boards or BOARDS, user_id)).only(
             'id', 'context_id', 'data', 'content', 'timestamp_created', 'timestamp_modified')

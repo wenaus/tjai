@@ -17,6 +17,7 @@ Available tools:
     record_dialog     - Record one visible user or assistant turn with retry identity
     get_dialog        - Get recorded human-AI dialog turns for a host/time range
     list_dialog_topics - List personal topics and a topic's curated artifacts
+    curate_dialog_interval - Mark a substantive discussion for later reading
     register_dialog_artifacts - Title and associate deliberate references with dialog topics
     get_logs          - Read application log (AppLog) rows — agent/script/server logs
     get_capcom        - Read the curated cross-system Capcom notice feed
@@ -809,6 +810,25 @@ async def list_dialog_topics(topic: str = None) -> str:
         return _json_text(await sync_to_async(catalogue)(topic))
     except ValueError as error:
         return _json_text({'error': str(error)})
+
+
+@mcp.tool()
+async def curate_dialog_interval(title: str, topics: list[str | int], first: str, last: str = None,
+                                 session_id: str = None, create_topics: bool = False) -> dict:
+    """Save a private Scroll highlight only when there is a reason to revisit it.
+
+    Name the decision, investigation or result in title. Choose one or a few
+    central topics from list_dialog_topics. Read neighboring turns with
+    get_dialog. Supply first and last turn IDs bounding a substantive stretch
+    in one session, with at least two prompts and a reply. Skip routine tweaks,
+    status and asides. To end at the latest prompt give session_id instead of last.
+    Reuse the first turn to revise the selection. Reader removals take priority.
+    """
+    from .dialog_intervals import curate
+    try:
+        return await sync_to_async(curate)(title, topics, first, last, session_id, create_topics)
+    except ValueError as error:
+        return {'error': str(error)}
 
 
 @mcp.tool()

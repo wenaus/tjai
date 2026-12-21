@@ -6,7 +6,7 @@ import time
 
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -39,8 +39,18 @@ def visible():
     return Association.objects.exclude(accepted=False).filter(topic__discarded=False)
 
 
-def selected_rows(rows, topic):
-    return rows.filter(pk__in=visible().filter(topic=topic).values('turn'))
+def highlights(matches):
+    return matches.filter(Q(accepted=True) | Q(intervals__isnull=False)).distinct()
+
+
+def selected_rows(rows, topic, interval=None):
+    matches = visible().filter(topic=topic)
+    if interval:
+        marked = matches.filter(turn=interval, intervals__isnull=False).values('intervals')
+        if marked.exists():
+            matches = matches.filter(intervals__in=marked)
+        # Historical links from the former automatic plot still open in topic history.
+    return rows.filter(pk__in=matches.values('turn'))
 
 
 def activity(matches, params):
@@ -52,8 +62,8 @@ def activity(matches, params):
     start, end = time_bounds(params) or (end - hours * 3600, end)
     rows = sources().filter(timestamp_created__gte=start, timestamp_created__lt=end)
     events = matches.filter(stamp__gte=start, stamp__lt=end, turn__in=rows.values('pk'))
-    triples = events.order_by('stamp', 'turn', 'topic_id').values_list('turn', 'stamp', 'topic_id')
-    return dict(start=start, end=end, lanes=topics.timeline(triples))
+    from .dialog_intervals import timeline
+    return dict(start=start, end=end, lanes=timeline(events))
 
 
 def describe(turns, selected, session_rows=None, params=None):
@@ -69,7 +79,7 @@ def describe(turns, selected, session_rows=None, params=None):
                 latest = max(latest, item['latest'])
             item.update(latest=latest, count=row['count'])
     by_id = {turn['id']: turn for turn in turns}
-    for link in visible().filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
+    for link in highlights(visible()).filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
         by_id[link.turn].setdefault('subjects', []).append(dict(
             id=str(link.topic_id), explicit=bool(link.accepted) or link.reason == 'Registered artifact', reason=link.reason))
     ordered = sorted(items.values(), key=lambda t: -t['latest'])
@@ -90,7 +100,7 @@ def describe(turns, selected, session_rows=None, params=None):
         from .scroll import _sessions
         sessions, links = set(), {}
         names = _sessions(int(time.monotonic() // 60))[0]
-        entries = selected_rows(sources(), selected)
+        entries = selected_rows(sources(), selected, params.get('interval') if params else None)
         if session_rows is not None:
             entries = entries.filter(pk__in=session_rows.order_by().values('pk'))
         if interval:
@@ -139,6 +149,8 @@ def merge(source, target):
         prior = existing.get(link.turn)
         if not prior:
             continue
+        for interval in link.intervals.all():
+            interval.links.add(prior)
         if prior.accepted is None and link.accepted is not None:
             prior.accepted, prior.reason = link.accepted, link.reason
             prior.save(update_fields=['accepted', 'reason'])

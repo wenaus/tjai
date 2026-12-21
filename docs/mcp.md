@@ -60,7 +60,7 @@ Tools are registered in `tjai_app/mcp.py`:
   `get_dialog`, `list_dialog_topics`, `get_logs`, `get_capcom`, `get_bookmarks`, `search_entries`,
   `get_named_entries`, `get_entry`, `get_entry_by_entry_id`, `get_goal`,
   `get_relations`, `get_relation_graph`, `get_entry_versions`
-- Write: `record_dialog`, `register_dialog_artifacts`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
+- Write: `record_dialog`, `curate_dialog_interval`, `register_dialog_artifacts`, `create_entry`, `edit_entry`, `edit_entry_metadata`,
   `replace_entry_content`, `replace_text_in_entry`, `inflight_item`, `save_poke`, `poke_action`,
   `replace_section_in_entry`, `append_entry_content`, `copy_calendar_entry`,
   `change_entry_kind`, `delete_entry`, `create_goal`, `create_relation`,
@@ -463,6 +463,21 @@ for exactly this reason — log reads kept dropping to `execute_sql` against the
 
 Install and registration are in
 [configuration.md → Database MCP](configuration.md#database-mcp-read-only-sql-access).
+
+### Choosing intervals in personal Scroll
+
+When a discussion reaches a decision, explains a problem or produces substantial
+work worth revisiting, read the neighboring turns with `get_dialog`. Ask what
+someone would come back to learn. Routine changes, label corrections, incidental
+mentions and status reports seldom qualify. Leave them unmarked.
+
+Call `curate_dialog_interval` with a brief descriptive `title`, one to three
+`topics` from `list_dialog_topics`, and the exact `first` and `last` turn IDs.
+To end at the current prompt, supply your TJAI session UUID in `session_id`
+instead of `last`. Keep the boundaries tight within one native session.
+The minimum of two prompts and a reply is only a guard against isolated hits.
+Reusing the first ID revises that interval. Reader exclusions take precedence.
+The minute job can suggest search matches but cannot promote them to the plot.
 
 ### Curating references in personal Scroll
 
