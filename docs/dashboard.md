@@ -262,7 +262,13 @@ the publication preview and checks the original revision on save. The
 receipt returns to Scroll on a per-request browser channel. The minute
 importer updates the local board and records the title separately.
 
-**History** shows the TeamComms revision numbers, authors and save times.
+On both boards, **History · vN** beside **Edit** opens the same history
+panel as **History** in the editor. **My board** uses the existing private
+TJAI snapshots and shows the current version above them. The first save
+is v1. Restoring earlier text saves a new version on My board, retaining
+the source link. Only the owner can read or restore private versions.
+
+On **TC board**, **History** shows TeamComms revision numbers, authors and save times.
 Compare a version with your draft in **Changes** or **Side by side**.
 **Back to editor** returns to the same text and undo history. With a clean
 draft, choose an older version and **Review restore**. Confirm on TeamComms

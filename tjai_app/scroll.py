@@ -16,7 +16,7 @@ from django.views.decorators.csrf import csrf_protect
 
 from teamcomms.ui import scroll
 from . import scroll_prompts, scroll_topics
-from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn
+from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn, board_versions
 from .scroll_seen import highlight
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
@@ -284,10 +284,11 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if not personal_admin or access.get('id') != local or access.get('at', 0) < time.time() - 300:
         access = {}
     turns = []
+    versions = board_versions(batch)
     for row in batch:
         data = row.data or {}
         if data.get('scroll_board') in BOARDS:
-            turns.append(board_turn(row, user_id, access))
+            turns.append(board_turn(row, user_id, access, versions))
             continue
         who = dialog_attribution(data, local)
         speaker = who['speaker'].removesuffix(' · human').removesuffix(' · AI')
