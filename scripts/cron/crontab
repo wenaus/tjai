@@ -47,7 +47,10 @@ PATH=/usr/local/bin:/usr/bin:/bin
 * * * * * /var/www/tjai/.venv/bin/python /home/admin/github/tjai/scripts/sync_teamcomms_dialog.py >> /tmp/cron_teamcomms_dialog.log 2>&1
 
 # Follow recurring subjects in personal dialog. The job reports counts only.
-* * * * * flock -n /tmp/observe_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py observe_dialog --incremental >> /tmp/cron_observe_dialog.log 2>&1
+* * * * * flock -n /tmp/observe_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py observe_dialog --incremental --known-only >> /tmp/cron_observe_dialog.log 2>&1
+
+# Review new personal exchanges outside the assessment and maintenance window.
+4,19,34,49 * * * * hour=$(TZ=America/New_York date +\%H\%M); { [ "$hour" -lt 0200 ] || [ "$hour" -ge 0430 ]; } && (ulimit -v 1048576 && flock -n /tmp/curate_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py curate_dialog --apply --limit 2) >> /tmp/cron_curate_dialog.log 2>&1
 
 # Daily 03:00 ET — heal any empty git_daily .md files from prior days (page-load
 # refresh covers today+yesterday; this catches older days whose file was

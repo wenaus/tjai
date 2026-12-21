@@ -18,6 +18,7 @@ class Command(BaseCommand):
         parser.add_argument('--days', type=int, default=1)
         parser.add_argument('--seed-stdin', action='store_true', help='Read a JSON object of names to aliases.')
         parser.add_argument('--incremental', action='store_true', help='Skip quiet intervals.')
+        parser.add_argument('--known-only', action='store_true', help='Leave new subjects to the curator.')
         parser.add_argument('--dry-run', action='store_true')
 
     def handle(self, *args, **options):
@@ -28,7 +29,8 @@ class Command(BaseCommand):
             raise CommandError("Expected names mapped to lists of aliases.")
         try:
             result = observe(options['days'], seed, options['dry_run'],
-                             incremental=options['incremental'] and not seed)
+                             incremental=options['incremental'] and not seed,
+                             discover=not options['known_only'])
         except Exception as error:
             # Database errors may include excerpts of a turn or personal topic.
             message = f'Dialog observation failed ({type(error).__name__})'

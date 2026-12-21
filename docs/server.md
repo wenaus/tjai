@@ -269,8 +269,8 @@ command without `--dry-run`. Optional `--seed-stdin` accepts a private JSON
 object mapping names to lists of aliases. Keep this input out of the repo.
 Output consists of counts. Runs are atomic and preserve previous corrections.
 
-After the initial pass, install the observe_dialog line from scripts/cron/crontab
-alongside existing jobs. It checks once a minute, scans a rolling day on new
+The scheduled observer runs with `--incremental --known-only`, leaving
+new topic creation to the reviewer. It checks once a minute, scans a rolling day on new
 activity, catches up hourly during idle periods and revisits seven days after
 an edit. The dialog_topic_pass SysConfig timestamp records the last completed
 pass. A failure appears in AppLog under observe_dialog.
@@ -287,6 +287,16 @@ from the deployed directory under the same lock as the scheduled job.
 ```sh
 flock -n /tmp/curate_dialog.lock .venv/bin/python manage.py curate_dialog --days 7
 ```
+
+Cron runs the command with `--apply --limit 2` every 15 minutes outside
+02:00–04:30 Eastern. Quiet runs make no model calls. The regular lookback
+also catches work completed during the maintenance window. The first slot
+prioritizes recent exchanges. A second slot rotates through older batches.
+Each batch can add up to three intervals, one new subject, five tags and
+eight references. Automatic intervals need two prompts, two replies of
+at least 25 words and 100 words in total. A new subject needs at least
+three prompts and 180 words. Manual curation remains available for short
+discussions.
 
 `--session` restricts review to a session name or native ID. `--days` sets
 the lookback (default 7, maximum 31). `--limit` caps model calls per run

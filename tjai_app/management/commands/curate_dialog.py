@@ -30,7 +30,13 @@ class Command(BaseCommand):
         try:
             batches = curator.pending(opts['days'], time.time(), opts['session'])
             totals['pending'] = sum(x.fresh for b in batches for x in b)
-            for batch in batches[:opts['limit']]:
+            # Reserve one slot for older work. Rotate it so a malformed batch
+            # cannot keep all later batches waiting behind the same failure.
+            limit = opts['limit']
+            if limit > 1 and len(batches) > limit:
+                older = batches[limit-1:]
+                batches = batches[:limit-1] + [older[int(time.time() // 900) % len(older)]]
+            for batch in batches[:limit]:
                 try:
                     packet = curator.pack(batch)
                     totals['characters'] += len(packet.prompt) + len(curator.INSTRUCTIONS)
@@ -42,6 +48,8 @@ class Command(BaseCommand):
                     totals.update(curator.apply(packet, result, dry_run=opts['dry_run']))
                 except Exception as exc:
                     failed += 1
+                    if isinstance(exc, curator.ModelError):
+                        totals.update(exc.tokens)
                     self.record_error(exc)
                     if totals['calls'] and not totals['input_tokens']:
                         break

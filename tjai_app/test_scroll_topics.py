@@ -441,6 +441,7 @@ class TopicTest(TestCase):
         self.assertNotIn('catalogue', self.client.get(feed).json()['topics'])
 
     def test_private_history(self):
+        self.assertEqual(observe(7, {}, True, discover=False)['new_topics'], 0)
         self.assertGreater(observe(7, {}, True)['new_topics'], 0)
         self.assertFalse(DialogTopic.objects.exists())
         observe(7, {}, False)

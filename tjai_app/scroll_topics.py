@@ -424,7 +424,7 @@ def edit(request):
 
 
 @transaction.atomic
-def observe(days, seed, dry_run, incremental=False):
+def observe(days, seed, dry_run, incremental=False, *, discover=True):
     with connection.cursor() as cursor:
         cursor.execute("SET LOCAL statement_timeout = '12s'")
     lock()
@@ -474,15 +474,15 @@ def observe(days, seed, dry_run, incremental=False):
         if name not in known:
             catalogue.append(Topic(name=checked_name(name), aliases=[checked_name(a) for a in aliases]))
             known.extend([name, *aliases])
-    # The operator's own name recurs in handoffs between sessions.
-    speaker = dialog_attribution({'role': 'user'})['speaker'].split(' · ')[0]
-    # A correction widens the matching pass, not the discovery backlog.
-    # Require fresh evidence for a new name on routine observer passes.
-    fresh = {phrase for group in groups if group.turns[-1].time >= last
-             for phrase in group.phrases} if incremental else None
-    for name in topics.discover(groups, spellings, [*known, speaker]):
-        if fresh is None or topics.key(name) in fresh:
-            catalogue.append(Topic(name=name))
+    if discover:
+        # The operator's own name recurs in handoffs between sessions.
+        speaker = dialog_attribution({'role': 'user'})['speaker'].split(' · ')[0]
+        # A correction widens the matching pass, not the discovery backlog.
+        fresh = {phrase for group in groups if group.turns[-1].time >= last
+                 for phrase in group.phrases} if incremental else None
+        for name in topics.discover(groups, spellings, [*known, speaker]):
+            if fresh is None or topics.key(name) in fresh:
+                catalogue.append(Topic(name=name))
     terms, new = {}, {}
     for index, item in enumerate(catalogue, 1):
         if item.discarded:

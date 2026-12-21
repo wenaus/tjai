@@ -1,5 +1,6 @@
 """Synthetic exchanges only. No network or external account required."""
 import io
+import json
 import time
 from unittest.mock import patch
 from uuid import uuid4
@@ -33,11 +34,19 @@ class ReviewTests(TestCase):
         self.rows = []
         self.write('user', 'How should the mirror be aligned?')
         self.write('assistant', 'Temporary commentary', phase='commentary')
-        self.write('assistant', 'Try two positions and compare radial distortion.')
+        self.write('assistant', 'Try two positions and compare radial distortion. '
+                   'Measure the spacing of reference marks across the entire field of view, '
+                   'then calculate the error relative to the known target. Keep exposure and '
+                   'focus fixed so that only the mirror angle changes between photographs.')
         self.write('user', 'Which alignment gives a sharper image?')
         self.write('assistant', '::browser-complete{title="browser noise"}')
         self.url = 'https://example.org/alignment'
-        self.write('assistant', f'The center is sharper. [Measurements]({self.url})')
+        self.write('assistant', 'The center is sharper. The outer edges have much less detail and lower contrast '
+                   'in the second position, even after correcting for illumination. For a full '
+                   'field image the first position gives the best compromise between sharpness '
+                   'and uniformity across the target. '
+                   'The change in angle cut the measured edge distortion by nearly half in the first position. '
+                   f'[Measurements]({self.url})')
         self.topic = int(change(dict(action='create', name='Optical instruments')))
         self.result = dict(
             intervals=[dict(first=1, last=4, topics=[self.topic], title='Measuring mirror distortion')],
@@ -75,6 +84,7 @@ class ReviewTests(TestCase):
         dialog_artifacts.register([dict(url=self.url, title='Original product', turn_id=self.rows[-1].id,
                                         topics=[self.topic])])
         scroll_tags.set_tag(self.rows[2].id, 'Design', False, reader=True)
+        self.assertEqual(json.loads(self.packet().prompt)['turns'][0]['filed'], [self.topic])
         self.assertEqual(c.apply(packet, self.result)['skipped'], 3)
         self.assertEqual(DialogInterval.objects.get().title, 'Manual decision')
         self.assertEqual(DialogArtifact.objects.get().title, 'Original product')
@@ -100,7 +110,13 @@ class ReviewTests(TestCase):
     def test_new_subject_and_context(self):
         c.apply(self.packet(), dict(intervals=[], artifacts=[], tags=[]))
         self.write('user', 'How does the focal plane affect this?')
-        self.write('assistant', 'Both positions can be compared at equal distance.')
+        self.write('assistant', 'Both positions can be compared at equal distance. '
+                   'First record the location of the focal plane before tilting the mirror. '
+                   'Then sample five points at equal distance from the center of the detector. '
+                   'Repeat those measurements at each of three focus settings. Look for a '
+                   'systematic difference between the top and bottom of each image. If the '
+                   'tilt is significant, one side will improve while the other gets worse. '
+                   'The focus setting for the whole detector gives a useful cross check.')
         packet = self.packet()
         self.result['intervals'][0].update(last=6, topics=[], new_topic='Focal plane alignment')
         outcome = c.apply(packet, self.result)
@@ -109,6 +125,30 @@ class ReviewTests(TestCase):
         self.assertEqual(outcome['exchanges'], 1)
         self.assertEqual(outcome['tags'], 0)
         self.assertEqual(DialogTopic.objects.count(), 2)
+
+    def test_small_requests(self):
+        self.write('peer', 'Boundary')
+        for i in range(3):
+            self.write('user', 'Adjust the spacing please')
+            self.write('assistant', 'Done')
+        packet = c.pack(c.pending(1, time.time())[0])
+        outcome = c.apply(packet, dict(
+            intervals=[dict(first=1, last=6, topics=[], new_topic='Adjusting spacing',
+                            title='Adjust spacing on the page')],
+            tags=[dict(turn=1, tag='Decision'), dict(turn=2, tag='Design')], artifacts=[]))
+        self.assertEqual(outcome['skipped'], 3)
+        self.assertEqual(DialogTopic.objects.count(), 1)
+        self.assertFalse(DialogTurnTag.objects.exists())
+
+    @patch('tjai_app.dialog_curation.review')
+    def test_metered_failure(self, review):
+        from types import SimpleNamespace
+        review.side_effect = c.ModelError(SimpleNamespace(input_tokens=900, output_tokens=4800))
+        output = io.StringIO()
+        with self.assertRaises(CommandError):
+            call_command('curate_dialog', apply=True, stdout=output)
+        self.assertEqual(json.loads(output.getvalue())['output_tokens'], 4800)
+        self.assertFalse(DialogReview.objects.exists())
 
     @patch('tjai_app.dialog_curation.review')
     def test_resumable_and_quiet(self, review):

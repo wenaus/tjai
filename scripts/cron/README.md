@@ -12,6 +12,8 @@ crontab /home/admin/github/tjai/scripts/cron/crontab
 
 | Schedule | Script | Description |
 |----------|--------|-------------|
+| Every minute | `manage.py observe_dialog --incremental --known-only` | Local links to known topics and heading tags |
+| Every 15 minutes except 02:00–04:30 Eastern | `manage.py curate_dialog --apply --limit 2` | Review new personal exchanges for Scroll. At most two model calls per run |
 | Every 30 min | `git_pull_repos.sh` | Pull every repo in `~/github`. swf-* repos auto-checkout highest `infra/baseline-vNN` branch |
 | Every 5 min | `git_pull_repos.sh swf-only` | Pull swf-* repos only; this machine collaborates with live swf development and must not run 30-min-stale swf software |
 | Every 10 min | `/var/www/corun-ai/scripts/sync_users.sh` | Sync user accounts from swf-remote to corun-ai (corun-ai script, scheduled from this crontab) |
