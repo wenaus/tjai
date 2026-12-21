@@ -42,7 +42,9 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
         if any(row.data.get(k) != start.data.get(k) for k in ('hostname', 'client')):
             continue
         body = re.sub(r'^\s*::browser-complete\{[^\n]*\}\s*', '', row.content)
-        if body.strip() and row.data.get('phase') != 'commentary':
+        # An interleaved conversation can consist entirely of questions and
+        # commentary. Let Scroll's Distilled view fold routine progress.
+        if body.strip():
             turns.append(row)
     if not turns or turns[0].pk != first or turns[-1].pk != last:
         raise ValueError('Choose visible endpoints in one session within 200 turns.')

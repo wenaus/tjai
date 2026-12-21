@@ -96,6 +96,10 @@ class TopicTest(TestCase):
         feed = reverse('scroll_feed')
         observe(7, {}, False)
         key = str(DialogTopic.objects.get().pk)
+        # Further prompts can arrive before an assistant sends a final reply.
+        for row in Entry.objects.filter(pk__in=self.ids[1:10:2]):
+            row.data['phase'] = 'commentary'
+            row.save(update_fields=['data'])
         secondary = change(dict(action='create', name='Beacon', turn=self.ids[1]))
         # Even a day full of repeated phrases is not a reading recommendation.
         self.assertFalse(self.client.get(feed, {'hours':24}).json()['topics']['timeline']['lanes'])
