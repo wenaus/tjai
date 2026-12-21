@@ -164,6 +164,28 @@ class TopicTest(TestCase):
         change(dict(action='create', name='Plans', turn=self.ids[38]))
         self.assertEqual(turns(), self.ids[32:37])
 
+    def test_file_subtopic(self):
+        from .dialog_intervals import curate
+        from .models import DialogInterval
+        root = change(dict(action='create', name='Equipment'))
+        child = change(dict(action='create', name='Optics', parent=root))
+        curate('Choose a lens', [root], self.ids[2], self.ids[6])
+        interval = DialogInterval.objects.get(first=self.ids[2])
+        parent = DialogTopic.objects.get(pk=root)
+        parent.aliases = ['lens']
+        parent.save()
+        change(dict(action='assign', id=child, turn=self.ids[4]))
+        register([dict(url='https://example.org/lens', title='Test images', topics=[root], turn_id=self.ids[4])])
+        move = dict(action='move', id=root, target=child, intervals=[interval.pk], aliases=['lens'])
+        with self.assertRaises(ValueError):
+            change(move)
+        change(dict(move, products=[parent.products.get().pk]))
+        self.assertEqual(interval.links.filter(topic_id=child).count(), 5)
+        self.assertFalse(interval.links.filter(topic_id=root).exists())
+        self.assertEqual(catalogue(child)['artifacts'], catalogue(root)['artifacts'])
+        self.assertEqual(DialogTopic.objects.get(pk=child).aliases, ['lens'])
+        self.assertFalse(parent.products.exists())
+
     def test_subtopics(self):
         from .dialog_intervals import curate
         feed = reverse('scroll_feed')

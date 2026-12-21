@@ -258,6 +258,58 @@ def set_parent(topic, value):
     topic.parent = parent
 
 
+def move(source, target, body):
+    """File existing work under a subtopic or return it to its parent."""
+    if source.parent_id != target.pk and target.parent_id != source.pk:
+        raise ValueError('Choose a topic and one of its own subtopics.')
+
+    def selection(name, kind):
+        values = body.get(name, [])
+        if not isinstance(values, list) or any(type(v) is not kind for v in values):
+            raise ValueError('Invalid selection for ' + name)
+        return set(values)
+
+    intervals = selection('intervals', int)
+    products = selection('products', int)
+    aliases = selection('aliases', str)
+    rejected = selection('rejected', str)
+    refs = source.products.filter(pk__in=products)
+    if (not aliases.issubset(source.aliases) or refs.count() != len(products) or
+            target.products.filter(url__in=refs.values('url')).exists()):
+        raise ValueError('Check aliases and product destinations before moving.')
+    chosen = source.links.filter(intervals__in=intervals)
+    if set(chosen.values_list('intervals', flat=True)) != intervals:
+        raise ValueError('An interval is no longer on this topic.')
+    turns = set(chosen.values_list('turn', flat=True)).union(refs.values_list('turn', flat=True))
+    turns.update(source.links.filter(accepted=False, reason__in=rejected).values_list('turn', flat=True))
+    links = source.links.filter(turn__in=turns)
+    if (links.count() != len(turns) or
+            set(links.values_list('intervals', flat=True)) - intervals - {None} or
+            source.products.filter(turn__in=turns).exclude(pk__in=products).exists()):
+        raise ValueError('Include all intervals and products sharing the selected turns.')
+    existing = {link.turn: link for link in target.links.filter(turn__in=turns)}
+    for link in links.filter(turn__in=existing):
+        prior = existing[link.turn]
+        if prior.accepted is False or link.accepted is False:
+            raise ValueError('An explicit exclusion conflicts with this move.')
+        prior.intervals.add(*link.intervals.all())
+        link.intervals.clear()
+        if link.accepted and prior.accepted is None:
+            prior.accepted = True
+            prior.save(update_fields=['accepted'])
+        # The old inferred link can remain as evidence, but not a second assignment.
+        if link.accepted:
+            link.accepted = None
+            link.save(update_fields=['accepted'])
+    links.exclude(turn__in=existing).update(topic=target)
+    refs.update(topic=target)
+    source.aliases = [a for a in source.aliases if a not in aliases]
+    target.aliases = sorted(set(target.aliases).union(aliases) - {target.name})
+    target.automatic = False
+    target.changed = time.time()
+    target.save()
+
+
 def merge(source, target):
     if target.pk == source.pk:
         raise ValueError("Choose a different topic.")
@@ -310,6 +362,8 @@ def change(body):
         set_parent(topic, body['parent'])
     if op == 'parent':
         set_parent(topic, body.get('parent'))
+    elif op == 'move':
+        move(topic, lookup(body.get('target')), body)
     elif op == 'merge':
         target = lookup(body.get('target'))
         merge(topic, target)
