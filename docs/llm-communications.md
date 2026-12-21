@@ -279,7 +279,7 @@ permissions and task scope. Bridges neither approve actions nor grant privileges
 
 The private Scroll composer defaults to the one live session matching the
 selected stream. Choose another destination from the left menu. Return inserts
-a line break. Only Send submits. Drafts stay in session storage for that tab
+a line break. Shift-Return or Send submits. Drafts stay in session storage for that tab
 until cleared or sent. A request key makes unchanged retries idempotent.
 
 An operator-only, CSRF-protected POST writes the original user turn and a
