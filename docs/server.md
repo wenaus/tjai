@@ -322,9 +322,14 @@ revision and shows a link for earlier updates outside the loaded page.
 
 Select a topic for its history and links across sessions. Browse topics
 includes work outside the plotted window. On the Artifacts line, the clock
-and A↓Z sort the topic rows by recent activity or name within each level.
-Drag a name onto a turn to assign it or onto a top-level topic to make
-it a subtopic. Undo move reverses that change. Edit can also detach it.
+and A↓Z sort topic rows by recent activity or name. The list with arrows
+restores manual order. Drag to a line between rows to set the order.
+An indented line inserts into that parent's subtopics. A full-width line
+places a topic at the top level. TJAI saves each sibling list independently.
+
+Drop directly on a top-level name to move a leaf under it. Drop a subtopic
+on another subtopic's name to confirm a merge. Drop on a dialog turn to
+assign the topic to it.
 
 The red × asks for confirmation. Deleting a subtopic folds its material
 into the parent. Move any children before deleting a top-level topic.

@@ -14,7 +14,7 @@ from django.views.decorators.http import require_POST
 from teamcomms.ui import topics
 from teamcomms.ui.scroll import time_bounds
 from .dialog_context import CURRENT_DIALOG_CONTEXT
-from .models import DialogAssociation as Association, DialogTopic as Topic, DialogArtifact, DialogInterval
+from .models import DialogAssociation as Association, DialogTopic as Topic, DialogArtifact, DialogInterval, SysConfig
 
 
 def sources(*, boundaries=False):
@@ -111,6 +111,34 @@ def activity(matches, params):
     return dict(start=start, end=end, lanes=timeline(events), artifacts=refs, branches=sorted(material))
 
 
+ORDER_KEY = 'scroll_topic_order'
+
+
+def topic_order():
+    raw = SysConfig.objects.filter(pk=ORDER_KEY).values_list('value', flat=True).first()
+    return json.loads(raw) if raw else {}
+
+
+def save_order(topic, ids):
+    # Called under the topic edit lock. Only reorder the displayed siblings.
+    if (not isinstance(ids, list) or len(ids) < 2 or not all(isinstance(i, str) for i in ids)
+            or len(set(ids)) != len(ids) or str(topic.pk) not in ids):
+        raise ValueError('Choose distinct topics in the same list.')
+    siblings = {str(i) for i in Topic.objects.filter(
+        discarded=False, parent_id=topic.parent_id).values_list('pk', flat=True)}
+    if not siblings.issuperset(ids):
+        raise ValueError('A topic moved. Refresh and try again.')
+    order = topic_order()
+    group = str(topic.parent_id or '')
+    previous = [i for i in order.get(group, []) if i in siblings]
+    # Keep hidden siblings in their existing slots. New rows fill new slots.
+    slots = previous + [i for i in ids if i not in previous]
+    moved = iter(ids)
+    order[group] = [next(moved) if i in ids else i for i in slots]
+    SysConfig.objects.update_or_create(key=ORDER_KEY, defaults={
+        'value': json.dumps(order), 'timestamp_modified': time.time()})
+
+
 def describe(turns, selected, session_rows=None, params=None, participants=None):
     items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=0, count=0,
                         parent=str(t.parent_id) if t.parent_id else None)
@@ -132,7 +160,7 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
         by_id[link.turn].setdefault('subjects', []).append(dict(
             id=str(link.topic_id), explicit=bool(link.accepted) or link.reason == 'Registered artifact', reason=link.reason))
     ordered = sorted(items.values(), key=lambda t: -t['latest'])
-    result = dict(items=ordered)
+    result = dict(items=ordered, order=topic_order())
     if session_rows is not None:
         # Assignment and merge must still be able to introduce an existing topic.
         result['catalogue'] = [dict(id=t['id'], name=t['name'], parent=t['parent']) for t in ordered]
@@ -382,7 +410,15 @@ def change(body):
         if body['expected_parent'] != expected:
             raise ValueError('This topic moved in another view. Refresh and try again.')
     if op == 'parent':
+        previous = topic.parent_id
         set_parent(topic, body.get('parent'))
+        if 'order' in body:
+            if previous != topic.parent_id:
+                topic.changed = time.time()
+                topic.automatic = False
+                topic.save()
+            save_order(topic, body['order'])
+            return str(topic.pk)
     elif op == 'move':
         move(topic, lookup(body.get('target')), body)
     elif op == 'merge':
