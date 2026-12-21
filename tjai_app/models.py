@@ -356,6 +356,22 @@ class Notice(models.Model):
         ]
 
 
+class BoardComment(models.Model):
+    """Private comments and local copies of comments on shared board items."""
+    id = models.UUIDField(primary_key=True)
+    entry = models.ForeignKey(Entry, on_delete=models.CASCADE)
+    author_id = models.CharField(max_length=64)
+    author = models.TextField()
+    timestamp = models.DateTimeField()
+    version = models.PositiveIntegerField()
+    content = models.TextField()
+    tc_revision = models.PositiveIntegerField(null=True)
+    removed = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=['entry', '-timestamp'], name='board_comment_time')]
+
+
 class TeamBoardRevision(models.Model):
     """Read-only TC snapshots. Personal EntryVersion numbers are unrelated."""
     entry = models.ForeignKey(Entry, on_delete=models.CASCADE)
@@ -363,6 +379,7 @@ class TeamBoardRevision(models.Model):
     author = models.TextField()
     timestamp = models.DateTimeField()
     restored = models.BooleanField()
+    labels = models.JSONField(default=dict)
     # Null records a non-board revision without importing its text.
     title = models.TextField(null=True)
     content = models.TextField(null=True)

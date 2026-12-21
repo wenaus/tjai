@@ -140,6 +140,44 @@ def sync_transcripts(args, source, state):
     return added, state
 
 
+def sync_comments(args, known, identities):
+    """Team comments are separate notes referencing a fixed board revision."""
+    from tjai_app.models import BoardComment
+    from tjai_app.scroll_boards import COMMENT_TAG, TAG
+    parents = dict(known.values_list('data__tc_entry', 'pk'))
+    cached = BoardComment.objects.filter(tc_revision__isnull=False, removed=False)
+    revisions = {str(pk): n for pk, n in cached.values_list('pk', 'tc_revision')}
+    offset, seen = 0, set()
+    while True:
+        page = call(args, 'search_entries', {'tag': COMMENT_TAG, 'status': 'active', 'limit': 100, 'offset': offset})
+        for summary in page['entries']:
+            key = summary['entry_id']
+            if summary['revision'] == revisions.get(key):
+                seen.add(key)
+                continue
+            record = call(args, 'get_entry', {'entry_id': key, 'max_content_length': 40000})
+            state = record['state']
+            refs = [r for r in state['relations'] if r['relation'] == 'comment' and r['revision']]
+            if (len(refs) != 1 or refs[0]['entry_id'] not in parents or TAG in state['tags'] or
+                    COMMENT_TAG not in state['tags'] or state['status'] != 'active' or
+                    record.get('next_content_offset') is not None):
+                continue
+            author = record['author_id']
+            BoardComment.objects.update_or_create(pk=key, defaults=dict(
+                entry_id=parents[refs[0]['entry_id']], version=refs[0]['revision'],
+                content=state['content'], author_id=author, removed=False,
+                author=identities.get(author, {}).get('participant_name', 'TeamComms'),
+                timestamp=datetime.fromisoformat(record['created_at']), tc_revision=record['revision']))
+            seen.add(key)
+        following = page['next_offset']
+        if following is None:
+            break
+        if following <= offset:
+            raise ValueError('Team comment cursor did not advance')
+        offset = following
+    cached.filter(pk__in=revisions.keys() - seen).update(removed=True)
+
+
 def sync_board(args, source, state):
     """Read tagged team entries with the same identity as the dialog import."""
     from tjai_app.models import Entry
@@ -147,7 +185,7 @@ def sync_board(args, source, state):
     if source != TC_URL:
         return
     known = Entry.objects.filter(board_filter([TC], None))
-    revisions = dict(known.filter(data__has_key='tc_title').values_list('data__tc_entry', 'data__tc_revision'))
+    revisions = dict(known.filter(data__has_key='item_labels').values_list('data__tc_entry', 'data__tc_revision'))
     seen, offset, identities = set(), 0, None
     while True:
         page = call(args, 'search_entries', {'tag': TAG, 'status': 'active', 'limit': 100, 'offset': offset})
@@ -172,6 +210,9 @@ def sync_board(args, source, state):
     retired = set(known.values_list('data__tc_entry', flat=True)) - seen
     if retired:
         known.filter(data__tc_entry__in=list(retired)).update(deleted_at=time.time())
+
+    if seen:
+        sync_comments(args, known, identities)
 
     # A minute can contain several edits. Fill gaps newest first and cap the
     # extra connector calls so catch-up does not monopolize the importer.

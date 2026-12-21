@@ -15,12 +15,13 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
 
 from .dialog_context import TEAM_BOARD_CONTEXT
-from .models import Context, Entry, EntryVersion, SysConfig, Tag, TeamBoardRevision
+from .models import BoardComment, Context, Entry, EntryVersion, SysConfig, Tag, TeamBoardRevision
 
 MY = '_myboard'
 TC = '_tcboard'
 BOARDS = {MY: 'My board', TC: 'TC board'}
 TAG = 'scroll-board'
+COMMENT_TAG = 'scroll-comment'
 TC_URL = 'https://epic-devcloud.org/prod/teamcomms'
 
 
@@ -36,6 +37,53 @@ def board_filter(keys, user_id):
 
 def mine(request):
     return Entry.objects.filter(board_filter([MY], request.user.pk))
+
+
+def labels(data):
+    return data.get('item_labels') or {'topic': '', 'tags': []}
+
+
+def team_labels(state):
+    topic = state.get('metadata', {}).get('scroll_topic', '')
+    return {'topic': topic if isinstance(topic, str) else '',
+            'tags': [tag for tag in state['tags'] if tag != TAG]}
+
+
+def checked_labels(value):
+    if not isinstance(value, dict):
+        raise ValueError
+    topic, tags = value.get('topic'), value.get('tags')
+    if not isinstance(topic, str) or not isinstance(tags, list) or len(tags) > 49:
+        raise ValueError
+    for label in [topic, *tags]:
+        if not isinstance(label, str) or len(label) > 80 or not label.isprintable() or label != label.strip():
+            raise ValueError
+    keys = {tag.casefold() for tag in tags}
+    if keys.intersection({'', TAG, COMMENT_TAG}) or len(keys) != len(tags):
+        raise ValueError
+    return dict(topic=topic, tags=tags)
+
+
+def label_choices(board, user):
+    from .models import DialogTopic
+    from .scroll_tags import TAGS
+    if board not in BOARDS:
+        raise ValueError
+    topics, tags = set(), set(TAGS)
+    rows = Entry.objects.filter(board_filter([board], user.pk))
+    for value in rows.values_list('data__item_labels', flat=True):
+        if value:
+            topics.add(value['topic'])
+            tags.update(value['tags'])
+    if user.is_superuser:
+        # Suggestions stay local. Only selected labels travel to team review.
+        topics.update(DialogTopic.objects.filter(discarded=False).values_list('name', flat=True))
+        if board == MY:
+            tags.update(Tag.objects.exclude(tag_name=TAG).order_by().values_list('tag_name', flat=True).distinct())
+    def options(values):
+        return sorted((v for v in values if v and len(v) <= 80 and v.isprintable() and v == v.strip()),
+                      key=str.casefold)
+    return JsonResponse(dict(topics=options(topics), tags=options(tags - {TAG, COMMENT_TAG})))
 
 
 def board_links(turns, user_id):
@@ -65,17 +113,74 @@ def board_turn(row, user_id, access, versions):
     href = (reverse('entry_detail', args=[row.pk]) if key == MY else
             f"{TC_URL}/entries/{data['tc_entry']}")
     own = data.get('board_owner') == str(user_id)
+    title = data.get('tc_title' if key == TC else 'item_title') or ''
+    text = row.content
+    if key == TC and data.get('tc_title_added'):
+        text = text.removeprefix(title + '\n\n')
     return dict(id=row.pk, time=row.timestamp_created, session=key, role='note',
-                speaker=data.get('board_author', 'Me'), text=row.content,
+                speaker=data.get('board_author', 'Me'), text=text, boardTitle=title, labels=labels(data),
                 teamEntry=data.get('tc_entry'), teamRevision=data.get('tc_revision'),
                 boardVersion=versions.get(row.pk, data.get('tc_revision')),
-                teamTitle=data.get('tc_title'), titleAdded=data.get('tc_title_added', False),
+                teamTitle=data.get('tc_title'),
                 boardUrl=href + '?board=tc' if key == TC else None,
                 canDelete=own if key == MY else bool(access and (
                     access['id'] == data.get('tc_creator') or access['role'] == 'admin')),
                 origin=data.get('board_origin') if own else None,
                 originBoard=data.get('origin_board') if own else None,
                 href=href, revision=row.timestamp_modified)
+
+
+def comment_counts(turns):
+    from django.db.models import Count
+    notes = {t['id']: t for t in turns if t.get('boardVersion')}
+    if notes:
+        for pk, count in (BoardComment.objects.filter(entry_id__in=notes, removed=False)
+                          .values_list('entry_id').annotate(n=Count('pk'))):
+            notes[pk]['commentCount'] = count
+
+
+def comments(request, body):
+    from .dialog_people import sync_state
+    from teamcomms.ui.rendering import render_body
+    user = request.user
+    key = str(uuid.UUID(body['id']))
+    action = body['action']
+    if action == 'comments':
+        row = Entry.objects.filter(board_filter(BOARDS, user.pk), pk=key).first()
+    else:
+        # The team site alone can post or remove a shared comment.
+        row = mine(request).select_for_update().filter(pk=key).first()
+    if not row:
+        return JsonResponse({'error': 'Board item unavailable.'}, status=404)
+    private = row.data['scroll_board'] == MY
+    rows = BoardComment.objects.filter(entry=row, removed=False)
+    if action == 'post_comment':
+        content = body['text'].strip()
+        if not content or len(content) > 40000 or '\x00' in content:
+            raise ValueError
+        if row.timestamp_modified != body.get('revision'):
+            return JsonResponse({'error': 'Item changed. Reopen the latest version before posting.'}, status=409)
+        existing, created = BoardComment.objects.get_or_create(
+            id=uuid.uuid5(uuid.UUID(key), str(uuid.UUID(body['key']))),
+            defaults=dict(entry=row, content=content, author_id=str(user.pk),
+                          author=user.get_full_name() or user.get_username(),
+                          version=board_versions([row])[key], timestamp=datetime.now(timezone.utc)))
+        if not created and (existing.removed or existing.content != content or existing.entry_id != key):
+            return JsonResponse({'error': 'This comment has already been submitted.'}, status=409)
+    if action == 'remove_comment':
+        if body.get('confirmed') is not True:
+            raise ValueError
+        if not rows.filter(pk=uuid.UUID(body['comment']), author_id=str(user.pk), tc_revision=None).update(removed=True):
+            return JsonResponse({'error': 'Comment unavailable.'}, status=404)
+    viewer = str(user.pk) if private else sync_state().get('local_person_id') if user.is_superuser else None
+    before = body.get('offset', 0)
+    if type(before) is not int or before < 0:
+        raise ValueError
+    page = list(rows.order_by('-timestamp', '-pk')[before:before + 26])
+    return JsonResponse({'count': rows.count(), 'more': len(page) > 25, 'items': [
+        dict(id=str(c.pk), author=c.author, timestamp=c.timestamp, version=c.version,
+             html=render_body(c.content), canDelete=c.author_id == viewer, revision=c.tc_revision)
+        for c in page[:25]]})
 
 
 def private_snapshots(row):
@@ -135,7 +240,9 @@ def board_history(body, user_id):
         return JsonResponse({'error': 'Revision unavailable.'}, status=404)
     old = version.content.replace('\r\n', '\n').replace('\r', '\n')
     changes = SequenceMatcher(None, old.split('\n'), text.split('\n')).get_opcodes()
-    return JsonResponse({'title': '' if private else version.title, 'content': old, 'changes': changes})
+    return JsonResponse({'title': version.data.get('item_title', '') if private else version.title,
+                         'content': old, 'changes': changes,
+                         'labels': labels(version.data) if private else version.labels})
 
 
 @login_required
@@ -148,6 +255,10 @@ def save(request):
         body = json.loads(request.body)
         if not isinstance(body, dict):
             raise ValueError
+        if body.get('action') in ('comments', 'post_comment', 'remove_comment'):
+            return comments(request, body)
+        if body.get('action') == 'label_choices':
+            return label_choices(body.get('board'), request.user)
         if body.get('action') in ('history', 'compare'):
             return board_history(body, request.user.pk)
         content = body.get('text')
@@ -172,9 +283,16 @@ def save(request):
         draft = body.get('teamDraft') is True
         if draft and (body.get('id') or not body.get('origin')):
             raise ValueError
+        title = body.get('title', '')
+        if not isinstance(title, str) or len(title) > 240 or any(c in title for c in '\r\n\x00'):
+            return JsonResponse({'error': 'Use a single line of up to 240 characters for the title.'}, status=400)
+        only_labels = body.get('action') == 'labels'
         restoring = body.get('action') == 'restore'
         if restoring:
             if not body.get('id') or body.get('confirmed') is not True or type(body.get('number')) is not int:
+                raise ValueError
+        elif only_labels:
+            if not body.get('id') or 'labels' not in body:
                 raise ValueError
         elif not draft and (not isinstance(content, str) or not content.strip() or '\x00' in content):
             return JsonResponse({'error': 'Enter a board item.'}, status=400)
@@ -193,15 +311,22 @@ def save(request):
                 if not snapshot:
                     return JsonResponse({'error': 'Revision unavailable.'}, status=404)
                 content = snapshot.content
-                row.data = {**row.data, 'board_restored_from': number}
+                row.data = {**row.data, 'board_restored_from': number, 'item_labels': labels(snapshot.data),
+                            'item_title': snapshot.data.get('item_title', '')}
             else:
                 row.data.pop('board_restored_from', None)
+                if only_labels:
+                    content = row.content
+                elif 'title' in body:
+                    row.data['item_title'] = title.strip()
+                if 'labels' in body:
+                    row.data['item_labels'] = checked_labels(body['labels'])
             row.content = content
             row.timestamp_modified = now
             row.is_dirty = 1
             row.save(update_fields=['content', 'data', 'timestamp_modified', 'is_dirty'])
         else:
-            data = {'scroll_board': MY, 'board_owner': str(request.user.pk)}
+            data = {'scroll_board': MY, 'board_owner': str(request.user.pk), 'item_title': title.strip()}
             if body.get('origin'):
                 origin = str(uuid.UUID(body['origin']))
                 parts = body.get('parts', [origin])
@@ -223,11 +348,14 @@ def save(request):
                     return JsonResponse({'error': 'Draft reference already used.'}, status=409)
                 SysConfig.objects.create(key='scroll_draft_' + token, value=json.dumps(data), timestamp_modified=now)
                 return JsonResponse({'reference': token})
+            if 'labels' in body:
+                data['item_labels'] = checked_labels(body['labels'])
             row = Entry.objects.create(id=str(uuid.uuid7()), kind='memory', content=content,
                                        data=data, timestamp_created=now, timestamp_modified=now)
             Tag.objects.create(tag_name=TAG, entry=row)
-        return JsonResponse({'id': row.pk, 'version': board_versions([row])[row.pk]})
-    except (ValueError, TypeError, AttributeError):
+        return JsonResponse({'id': row.pk, 'version': board_versions([row])[row.pk],
+                             'revision': row.timestamp_modified})
+    except (ValueError, TypeError, AttributeError, KeyError):
         return JsonResponse({'error': 'Invalid item or source turn.'}, status=400)
 
 
@@ -237,10 +365,11 @@ def cache_revision(pk, entry, author):
     content = re.sub(r'\n\n<!-- scroll-ref:[0-9a-f-]{36} -->\s*$', '', state['content']) if visible else None
     if entry.get('next_content_offset') is not None:
         raise ValueError('Incomplete board revision')
-    TeamBoardRevision.objects.get_or_create(
+    TeamBoardRevision.objects.update_or_create(
         entry_id=pk, number=entry['revision'], defaults=dict(
             author=author, timestamp=datetime.fromisoformat(entry['created_at']),
             restored=bool(entry.get('restored_from')), content=content,
+            labels=team_labels(state) if visible else {},
             title=(state.get('title') or '') if visible else None))
 
 
@@ -261,6 +390,7 @@ def project(source, entry, author):
     reference = (state.get('metadata') or {}).get('scroll_ref') or (marker[1] if marker else None)
     if marker:
         content = content[:marker.start()]
+    data['item_labels'] = team_labels(state)
     data['tc_title'] = title
     data['tc_title_added'] = bool(title and not content.startswith(title))
     if title and not content.startswith(title):

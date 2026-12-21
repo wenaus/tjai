@@ -255,6 +255,19 @@ with a stable ID per batch for retries.
 A successful send leaves the draft in Scroll. The importer can only see
 messages visible to its own participant.
 
+On either board, **Add title** sets the optional title shown before the
+board name. **Add topic** and **Add tag** offer searchable choices and
+creation by name. A topic or tag in the header opens its own picker for
+replacement or removal. Only this item changes. The editor stages those
+changes alongside the text. **Delete** beside **Cancel** asks for
+confirmation. On TC board the creator or a team administrator can delete.
+
+**Comments** opens the discussion with Markdown preview. Each comment
+records the item version, author and time. Restoring the item leaves the
+discussion intact. My board comments stay in TJAI. TC comments use separate
+TeamComms notes referring to an item revision. The author can remove a
+comment. The importer refreshes counts and text from active notes.
+
 On **TC board**, **Edit** opens a shared item in Scroll. **New item** starts
 a blank draft. **Split** shows the Markdown source and the rendered item
 together. Drafts stay in the current tab. The signed-in team site displays

@@ -16,7 +16,7 @@ from django.views.decorators.csrf import csrf_protect
 
 from teamcomms.ui import scroll
 from . import scroll_prompts, scroll_topics
-from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn, board_versions
+from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn, board_versions, comment_counts
 from .scroll_seen import highlight
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
@@ -61,7 +61,7 @@ def page(request):
 @require_safe
 def asset(request, name):
     if name not in ('scroll.js', 'scroll.css', 'topics.js', 'timeline.js', 'composer.js',
-                    'board-editor.css', 'board-editor.js', 'board-history.js', 'editor.js'):
+                    'board-editor.css', 'board-editor.js', 'board-history.js', 'board-labels.js', 'board-comments.js', 'editor.js'):
         raise Http404
     return FileResponse((scroll.ROOT / 'assets' / name).open('rb'),
                         headers={'Cache-Control': 'private, no-cache'})
@@ -353,6 +353,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
         choices[key] = dict(name=label, kind='board', **stats)
     if user_id is not None:
         board_links(turns, user_id)
+        comment_counts(turns)
         highlight(user_id, choices, turns)
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
