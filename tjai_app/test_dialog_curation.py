@@ -78,6 +78,14 @@ class ReviewTests(TestCase):
         self.assertEqual(DialogInterval.objects.count(), 1)
         self.assertEqual(DialogReview.objects.count(), 2)
 
+    def test_repeated_emphasized_destination(self):
+        self.write('assistant', f'**[Full report]({self.url})**.')
+        packet = self.packet()
+        self.assertEqual([url for _, url in packet.links.values()], [self.url, self.url])
+        self.result['artifacts'].append(dict(self.result['artifacts'][0], link=2))
+        self.assertEqual(c.apply(packet, self.result)['artifacts'], 1)
+        self.assertEqual(DialogArtifact.objects.get().url, self.url)
+
     def test_edit_before_long_reviewed_tail(self):
         for i in range(5):
             self.write('user', 'What happened in the next trial?')
