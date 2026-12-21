@@ -171,6 +171,8 @@ class TopicTest(TestCase):
             query = dict(hours=24, session='left', **params)
             return self.client.get(feed, query).json()['topics']['timeline']['artifacts']
         self.assertEqual([r['title'] for r in markers()], [ref['title']])
+        self.assertEqual(markers()[0]['topics'], ['Measurements', 'Plans'])
+        self.assertEqual(markers()[0]['session'], 'test')
         self.assertEqual(markers(until=int(Entry.objects.get(pk=self.ids[0]).timestamp_created)), [])
         change(dict(action='remove', id=key, turn=self.ids[0]))
         self.assertEqual(len(markers()), 1)
@@ -285,6 +287,8 @@ class TopicTest(TestCase):
         query = dict(hours=1, session='left')
         overview = self.client.get(feed, query).json()['topics']['timeline']
         self.assertEqual(set(overview['lanes']), {first, other})
+        self.assertEqual([r['turn'] for r in overview['artifacts']], [self.ids[12], self.ids[18]])
+        self.assertEqual(overview['artifacts'][0]['intervals'], ['Choose a receiver'])
         data = self.client.get(feed, dict(query, topic=first)).json()
         topic = data['topics']
         self.assertEqual(data['sessionChoices'], ['left', 'right'])

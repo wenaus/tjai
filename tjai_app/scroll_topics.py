@@ -140,10 +140,24 @@ def activity(matches, params):
     refs = list(timeline_products(events))
     material = set()
     if refs:
-        for topic, parent in events.filter(topic__products__turn=F('turn')).order_by().values_list(
-                'topic_id', 'topic__parent_id').distinct():
+        from .scroll import _sessions
+        names = _sessions(int(time.monotonic() // 60))[0]
+        fields = ('pk', 'data__session_id', 'data__hostname', 'data__client')
+        sessions = {pk: names.get((sid, host, client)) or host or client or ''
+                    for pk, sid, host, client in rows.filter(pk__in=[r['turn'] for r in refs]).values_list(*fields)}
+        subjects, titles = defaultdict(list), defaultdict(list)
+        details = events.filter(topic__products__turn=F('turn')).order_by('topic__name', 'intervals__pk')
+        for turn, url, topic, parent, name, title in details.values_list(
+                'turn', 'topic__products__url', 'topic_id', 'topic__parent_id', 'topic__name', 'intervals__title'):
             if parent:
                 material.update([str(topic), str(parent)])
+            if name not in subjects[turn, url]:
+                subjects[turn, url].append(name)
+            if title and title not in titles[turn, url]:
+                titles[turn, url].append(title)
+        for ref in refs:
+            key = ref['turn'], ref['url']
+            ref.update(session=sessions.get(ref['turn'], ''), topics=subjects[key], intervals=titles[key])
     return dict(start=start, end=end, lanes=timeline(events), artifacts=refs, branches=sorted(material))
 
 
