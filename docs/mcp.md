@@ -479,6 +479,13 @@ The minimum of two prompts and a reply is only a guard against isolated hits.
 Reusing the first ID revises that interval. Reader exclusions take precedence.
 The minute job can suggest search matches but cannot promote them to the plot.
 
+Scroll supports one level of subtopics. In Edit, use Add subtopic for a
+new subject or Move under for an existing one. Make top-level topic
+detaches it again. In `list_dialog_topics`, a subtopic has a `parent_id`.
+Choose the most specific topic for a discussion or artifact. Its parent
+includes the same work automatically. The arrow beside a parent on the
+plot reveals subtopics with material in the selected window.
+
 ### Curating references in personal Scroll
 
 Use `list_dialog_topics()` to find topic names and IDs. Supply a topic to

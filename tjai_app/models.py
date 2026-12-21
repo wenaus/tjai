@@ -453,6 +453,8 @@ class WrangleWorker(models.Model):
 
 class DialogTopic(models.Model):
     """Private index for this single-user site, independent of entry tags."""
+    parent = models.ForeignKey('self', null=True, blank=True, related_name='children',
+                               on_delete=models.SET_NULL)
     name = models.CharField(max_length=80)
     aliases = models.JSONField(default=list)
     discarded = models.BooleanField(default=False)

@@ -164,6 +164,44 @@ class TopicTest(TestCase):
         change(dict(action='create', name='Plans', turn=self.ids[38]))
         self.assertEqual(turns(), self.ids[32:37])
 
+    def test_subtopics(self):
+        from .dialog_intervals import curate
+        feed = reverse('scroll_feed')
+        root = change(dict(action='create', name='Engineering'))
+        one = change(dict(action='create', name='Design', parent=root))
+        two = change(dict(action='create', name='Testing'))
+        change(dict(action='parent', id=two, parent=root))
+        curate('Choose a receiver', [one], self.ids[33], self.ids[39])
+        curate('Measure sensitivity', [root, two], self.ids[55], self.ids[64])
+        register([dict(url='https://example.org/a', title='Receiver diagram', topics=[one], turn_id=self.ids[34]),
+                  dict(url='https://example.org/b', title='Sensitivity plot', topics=[root, two], turn_id=self.ids[56])])
+        query = dict(hours=24, topic=root)
+        data = self.client.get(feed, query).json()
+        self.assertEqual(data['sessionChoices'], ['left', 'right'])
+        self.assertEqual(len(data['turns']), 17)
+        self.assertEqual(data['topics']['stats']['count'], 17)
+        self.assertEqual(len(data['topics']['artifacts']), 2)
+        self.assertEqual(len(catalogue(root)['artifacts']), 2)
+        plot = data['topics']['timeline']
+        self.assertEqual([s['count'] for s in plot['lanes'][root]], [7, 10])
+        self.assertEqual(len(plot['artifacts']), 2)
+        self.assertEqual(len(self.client.get(feed, dict(query, interval=self.ids[33])).json()['turns']), 7)
+        child = self.client.get(feed, dict(query, topic=one)).json()
+        self.assertEqual(child['sessionChoices'], ['left'])
+        self.assertEqual(list(child['topics']['timeline']['lanes']), [one])
+        self.assertEqual(len(child['topics']['artifacts']), 1)
+        self.assertEqual(len(child['turns']), 7)
+        left = self.client.get(feed, dict(query, session='left')).json()['topics']
+        self.assertEqual(set(left['timeline']['lanes']), {root, one})
+        self.assertEqual({t['id'] for t in left['items']}, {root, one})
+        self.assertEqual(next(t['parent'] for t in left['items'] if t['id'] == one), root)
+        for args in [dict(action='parent', id=one, parent=two), dict(action='parent', id=root, parent=root),
+                     dict(action='discard', id=root), dict(action='merge', id=root, target=one)]:
+            with self.assertRaises(ValueError):
+                change(args)
+        change(dict(action='parent', id=one, parent=None))
+        self.assertEqual(self.client.get(feed, query).json()['sessionChoices'], ['right'])
+
     def test_topic_focus(self):
         from .dialog_intervals import curate
         first = change(dict(action='create', name='Design'))
@@ -273,7 +311,7 @@ class TopicTest(TestCase):
         register([dict(item, title='Bandwidth limits for lunar telemetry')])
         history = self.client.get(feed, {'topic':key}).json()['topics']
         self.assertEqual(history['artifacts'], [dict(url=item['url'], title='Bandwidth limits for lunar telemetry',
-                                                     turn=self.ids[0])])
+            turn=self.ids[0], stamp=Entry.objects.get(pk=self.ids[0]).timestamp_created, session='test', intervals=[])])
         with self.assertRaises(ValueError):
             register([dict(item, url='javascript:alert(1)')])
         with self.assertRaises(ValueError):

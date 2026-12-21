@@ -10,19 +10,22 @@ from django.db.models import F
 from teamcomms.ui.topics import artifacts
 from .comms_models import LLMSession
 from .models import DialogArtifact, DialogTopic
-from .scroll_topics import checked_name, lock, sources, visible
+from .scroll_topics import checked_name, family, lock, sources, visible
 
 
-def products(topic):
-    authorized = visible().filter(topic=topic, turn__in=sources().values('pk'))
-    return list(topic.products.filter(turn__in=authorized.values('turn'))
-                .order_by('-updated', 'id').values('url', 'title', 'turn'))
+def products(topic, authorized=None):
+    if authorized is None:
+        authorized = family(visible(), topic).filter(turn__in=sources().values('pk'))
+    return list(product_rows(authorized, '-topic__products__updated', 'topic__products__pk'))
 
 
 def timeline_products(events):
     """Date a reference by its visible source turn in this window, not when it was saved."""
-    refs = events.filter(topic__products__turn=F('turn')).order_by(
-        'stamp', '-topic__products__updated', 'topic__products__pk')
+    return product_rows(events, 'stamp', '-topic__products__updated', 'topic__products__pk', dated=True)
+
+
+def product_rows(events, *order, dated=False):
+    refs = events.filter(topic__products__turn=F('turn')).order_by(*order)
     # One turn can register the same destination under several topics.
     seen = set()
     for ref in refs.values('turn', 'stamp', url=F('topic__products__url'),
@@ -30,6 +33,8 @@ def timeline_products(events):
         key = (ref['turn'], ref['url'])
         if key not in seen:
             seen.add(key)
+            if not dated:
+                ref.pop('stamp')
             yield ref
 
 
@@ -45,7 +50,8 @@ def resolve(value, create=False):
 
 
 def catalogue(topic=None):
-    result = {'topics': list(DialogTopic.objects.filter(discarded=False).order_by('name').values('id', 'name'))}
+    result = {'topics': list(DialogTopic.objects.filter(discarded=False).order_by('name').values(
+        'id', 'name', 'parent_id'))}
     if topic:
         result['artifacts'] = products(resolve(topic))
     return result

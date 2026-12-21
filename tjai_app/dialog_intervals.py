@@ -84,10 +84,15 @@ def timeline(events):
     lanes = defaultdict(list)
     groups = defaultdict(list)
     marked = events.filter(intervals__isnull=False).order_by('stamp', 'turn', 'topic_id')
-    for turn, stamp, topic, key, title in marked.values_list(
-            'turn', 'stamp', 'topic_id', 'intervals__pk', 'intervals__title'):
+    inherited = defaultdict(set)
+    for turn, stamp, topic, parent, key, title in marked.values_list(
+            'turn', 'stamp', 'topic_id', 'topic__parent_id', 'intervals__pk', 'intervals__title'):
         groups[key, title].append((turn, stamp, topic))
-    for (_, title), rows in groups.items():
+        if parent:
+            inherited[key].add((turn, stamp, parent))
+    for (key, title), rows in groups.items():
+        if inherited[key]:
+            rows = sorted(set(rows).union(inherited[key]), key=lambda r: (r[1], r[0], r[2]))
         for topic, spans in topics.timeline(rows, gap=86400).items():
             for span in spans:
                 if span['count'] >= 3:

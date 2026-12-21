@@ -5,7 +5,8 @@ import time
 
 from django.contrib.auth.decorators import login_required
 from django.db import connection, transaction
-from django.db.models import Count, Max, Q
+from django.db.models import Count, F, Max, Q
+from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_POST
@@ -43,8 +44,15 @@ def highlights(matches):
     return matches.filter(Q(accepted=True) | Q(intervals__isnull=False)).distinct()
 
 
+def family(matches, topic):
+    """Read through one level, keeping the actual assignments on their topics."""
+    if topic.parent_id:
+        return matches.filter(topic=topic)
+    return matches.filter(Q(topic=topic) | Q(topic__parent=topic))
+
+
 def selected_rows(rows, topic, interval=None):
-    matches = visible().filter(topic=topic)
+    matches = family(visible(), topic)
     if interval:
         marked = matches.filter(turn=interval, intervals__isnull=False).values('intervals')
         if marked.exists():
@@ -70,7 +78,7 @@ def participants(topic, params):
     window = dict(timestamp_created__gte=start, timestamp_created__lt=end)
     dialog = sources(boundaries=True).filter(**window)
     rows = dialog.exclude(data__role='peer')
-    links = visible().filter(topic=topic)
+    links = family(visible(), topic)
     reviewed = highlights(links)
     # Browse topics also offers unreviewed candidates. Once a topic has
     # reviewed dialog, a keyword alone cannot establish participation.
@@ -80,7 +88,7 @@ def participants(topic, params):
     # rather than repeating the interval and reference joins for each query.
     selected = set(reviewed.filter(stamp__gte=start, stamp__lt=end).values_list('turn', flat=True))
     confirmed = selected.union(links.filter(stamp__gte=start, stamp__lt=end,
-        turn__in=topic.products.values('turn')).values_list('turn', flat=True))
+        topic__products__turn=F('turn')).values_list('turn', flat=True))
     if not selected or params.get('interval') or (params.get('until') and params.get('live') != '1'):
         return rows.filter(pk__in=confirmed)
 
@@ -117,7 +125,8 @@ def participants(topic, params):
                 pending[key].append(pk)
     continuation = [pk for turns in pending.values() for pk in turns]
     if continuation:
-        excluded = topic.links.filter(accepted=False, turn__in=continuation).values_list('turn', flat=True)
+        rejected = Association.objects.filter(accepted=False, topic__discarded=False, turn__in=continuation)
+        excluded = family(rejected, topic).values_list('turn', flat=True)
         confirmed.update(set(continuation).difference(excluded))
     return rows.filter(pk__in=confirmed)
 
@@ -128,11 +137,19 @@ def activity(matches, params):
     events = matches.filter(stamp__gte=start, stamp__lt=end, turn__in=rows.values('pk'))
     from .dialog_artifacts import timeline_products
     from .dialog_intervals import timeline
-    return dict(start=start, end=end, lanes=timeline(events), artifacts=list(timeline_products(events)))
+    refs = list(timeline_products(events))
+    material = set()
+    if refs:
+        for topic, parent in events.filter(topic__products__turn=F('turn')).order_by().values_list(
+                'topic_id', 'topic__parent_id').distinct():
+            if parent:
+                material.update([str(topic), str(parent)])
+    return dict(start=start, end=end, lanes=timeline(events), artifacts=refs, branches=sorted(material))
 
 
 def describe(turns, selected, session_rows=None, params=None, participants=None):
-    items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0)
+    items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0,
+                        parent=str(t.parent_id) if t.parent_id else None)
              for t in Topic.objects.filter(discarded=False)}
     matches = visible()
     if session_rows is not None:
@@ -143,6 +160,12 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
             if session_rows is None and not item['auto']:
                 latest = max(latest, item['latest'])
             item.update(latest=latest, count=row['count'])
+    parents = {int(t['parent']) for t in items.values() if t['parent']}
+    if parents:
+        totals = matches.annotate(root=Coalesce('topic__parent_id', 'topic_id')).filter(root__in=parents)
+        for row in totals.values('root').annotate(latest=Max('stamp'), count=Count('turn', distinct=True)):
+            item = items[row['root']]
+            item.update(latest=row['latest'], count=row['count'])
     by_id = {turn['id']: turn for turn in turns}
     for link in highlights(visible()).filter(turn__in=by_id).only('turn', 'topic_id', 'accepted', 'reason'):
         by_id[link.turn].setdefault('subjects', []).append(dict(
@@ -151,13 +174,15 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
     result = dict(items=ordered)
     if session_rows is not None:
         # Assignment and merge must still be able to introduce an existing topic.
-        result['catalogue'] = [dict(id=t['id'], name=t['name']) for t in ordered]
+        result['catalogue'] = [dict(id=t['id'], name=t['name'], parent=t['parent']) for t in ordered]
         result['items'] = [t for t in ordered if t['count']]
     interval = None
     if params and 'hours' in params:
         # A topic name focuses the plot. A span still opens in its surrounding overview.
         focused = selected and not params.get('interval')
-        result['timeline'] = activity(matches.filter(topic=selected) if focused else matches, params)
+        result['timeline'] = activity(family(matches, selected) if focused else matches, params)
+        if focused and selected.parent_id:
+            result['timeline']['lanes'].pop(str(selected.parent_id), None)
         if selected and params.get('interval'):
             spans = result['timeline']['lanes'].get(str(selected.pk), [])
             interval = next((span for span in spans if span['first'] == params['interval']), None)
@@ -187,14 +212,15 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
             sessions.add(name or (host, native))
             origins[turn] = (stamp, name or host or client or '')
         # Include the source even if it is many pages behind the current turn.
-        scoped = visible().filter(topic=selected, turn__in=list(origins))
-        products = selected.products.filter(turn__in=scoped.values('turn')).order_by('-updated', 'id')
-        result['artifacts'] = list(products.values('url', 'title', 'turn'))
+        from .dialog_artifacts import products
+        scoped = family(visible(), selected).filter(turn__in=list(origins))
+        result['artifacts'] = products(selected, scoped)
         titles = defaultdict(list)
         marked = scoped.filter(turn__in=[ref['turn'] for ref in result['artifacts']],
                                intervals__isnull=False).order_by('intervals__pk')
         for turn, title in marked.values_list('turn', 'intervals__title'):
-            titles[turn].append(title)
+            if title not in titles[turn]:
+                titles[turn].append(title)
         for ref in result['artifacts']:
             ref['stamp'], ref['session'] = origins[ref['turn']]
             ref['intervals'] = titles[ref['turn']]
@@ -224,9 +250,19 @@ def lookup(value):
         raise ValueError("This topic is no longer available.") from None
 
 
+def set_parent(topic, value):
+    parent = lookup(value) if value else None
+    if parent and (parent.pk == topic.pk or parent.parent_id or
+                   topic.children.filter(discarded=False).exists()):
+        raise ValueError('Only one level of subtopics is supported.')
+    topic.parent = parent
+
+
 def merge(source, target):
     if target.pk == source.pk:
         raise ValueError("Choose a different topic.")
+    if source.children.filter(discarded=False).exists():
+        raise ValueError('Move the subtopics before merging this topic.')
     target.aliases = sorted(set(target.aliases + [source.name] + source.aliases))
     # Preserve each explicit choice. The destination decides conflicting edits.
     existing = {link.turn: link for link in target.links.all()}
@@ -270,11 +306,17 @@ def change(body):
         topic.save()
     else:
         topic = lookup(body.get('id'))
-    if op == 'merge':
+    if op == 'create' and body.get('parent'):
+        set_parent(topic, body['parent'])
+    if op == 'parent':
+        set_parent(topic, body.get('parent'))
+    elif op == 'merge':
         target = lookup(body.get('target'))
         merge(topic, target)
         topic = target
     elif op == 'discard':
+        if topic.children.filter(discarded=False).exists():
+            raise ValueError('Move the subtopics before discarding this topic.')
         topic.discarded = True
     elif op in ('assign', 'remove') or (op == 'create' and body.get('turn')):
         turn = body.get('turn')

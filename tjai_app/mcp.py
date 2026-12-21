@@ -804,7 +804,8 @@ async def get_dialog(
 
 @mcp.tool()
 async def list_dialog_topics(topic: str = None) -> str:
-    """List private Scroll topics. Pass one topic name or ID for its curated artifacts and source turn IDs."""
+    """List private Scroll topics with parent_id. Pass a topic name or ID for its curated artifacts,
+    including its subtopics, and source turn IDs. Assign work to the most specific applicable topic."""
     from .dialog_artifacts import catalogue
     try:
         return _json_text(await sync_to_async(catalogue)(topic))
@@ -818,7 +819,8 @@ async def curate_dialog_interval(title: str, topics: list[str | int], first: str
     """Save a private Scroll highlight only when there is a reason to revisit it.
 
     Name the decision, investigation or result in title. Choose one or a few
-    central topics from list_dialog_topics. Read neighboring turns with
+    central topics from list_dialog_topics. A subtopic already includes its work in the parent.
+    Read neighboring turns with
     get_dialog. Supply first and last turn IDs bounding a substantive stretch
     in one session, with at least two prompts and a reply. Skip routine tweaks,
     status and asides. To end at the latest prompt give session_id instead of last.
