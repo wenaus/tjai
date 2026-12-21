@@ -451,6 +451,15 @@ class WrangleWorker(models.Model):
         db_table = 'wrangle_workers'
 
 
+class DialogReview(models.Model):
+    """One completed review per user exchange. Late replies change its signature."""
+    turn = models.CharField(max_length=36, primary_key=True)
+    signature = models.CharField(max_length=64)
+    reviewed = models.FloatField(db_index=True)
+    batch = models.UUIDField()
+    additions = models.JSONField(default=dict)
+
+
 class DialogTurnTag(models.Model):
     """Private Scroll filters. Explicit corrections survive subsequent indexing."""
     turn = models.CharField(max_length=36)

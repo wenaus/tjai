@@ -275,6 +275,37 @@ activity, catches up hourly during idle periods and revisits seven days after
 an edit. The dialog_topic_pass SysConfig timestamp records the last completed
 pass. A failure appears in AppLog under observe_dialog.
 
+### Personal Scroll curation
+
+The `curate_dialog` management command reviews exchanges in the private
+dialog. With no mode flag it reports the backlog and the size of the next
+batch locally. `--dry-run` calls the model and rolls back the proposed writes.
+`--apply` commits each successful batch. Both modes use the metered
+`deepseek-flash` account used for daily assessment, without tools. Run
+from the deployed directory under the same lock as the scheduled job.
+
+```sh
+flock -n /tmp/curate_dialog.lock .venv/bin/python manage.py curate_dialog --days 7
+```
+
+`--session` restricts review to a session name or native ID. `--days` sets
+the lookback (default 7, maximum 31). `--limit` caps model calls per run
+(default 1, maximum 20). Each request contains excerpts from a single
+conversation, numbered link hints and the topic catalogue. Peer messages,
+imported team traffic, unattended jobs and commentary are excluded. The
+model selects references by number. The server resolves the original URLs
+locally and checks them against the assistant replies.
+
+The review starts with exchanges quiet for six minutes. Up to five earlier
+exchanges provide context. A late or edited turn changes the exchange
+signature and makes it eligible again. The model call runs outside the
+database transaction. The writer checks the source and existing decisions
+under the topic lock, skips conflicts, and records the reviewed exchanges
+and IDs of additions in DialogReview (0042). Existing intervals, tags,
+artifact titles and reader exclusions take precedence. Each batch commits
+independently. A failure leaves its exchanges pending. The command prints
+counts only and records error classes in AppLog under `curate_dialog`.
+
 Select a topic for its history and links across sessions. Active topics show
 first, with All for the full list. Use + Topic to create one and drag it to a
 turn. The + on a turn also lets you assign, confirm or remove a topic. Dashes
