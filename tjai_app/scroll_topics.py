@@ -433,18 +433,20 @@ def observe(days, seed, dry_run, incremental=False, *, discover=True):
     last = checkpoint.timestamp_modified if checkpoint else 0
     edited = Topic.objects.filter(automatic=False, changed__gte=last).exists()
     if incremental and not edited and now - last < 3600:
-        # The partial dialog time index also serves this existence check.
-        # Revisit late arrivals on the next pass, at least once per hour.
+        # The partial modification index also covers delayed delivery.
         from .scroll import dialog_rows
         if not dialog_rows().filter(context_id=CURRENT_DIALOG_CONTEXT,
-                                    timestamp_created__gte=last - 30).exists():
+                                    timestamp_modified__gte=last - 30).exists():
             return dict(turns=0, new_topics=0, new_links=0)
     # Follow new exchanges on a short rolling window. After an edit, revisit
     # the full seed interval with the corrected examples.
     if edited:
         days = max(days, 7)
     since = now - days * 86400
-    rows = sources(boundaries=True).filter(timestamp_created__gte=since).order_by('timestamp_created', 'id')
+    changed = Q(timestamp_created__gte=since)
+    if incremental and last:
+        changed |= Q(timestamp_modified__gte=last - 30)
+    rows = sources(boundaries=True).filter(changed).order_by('timestamp_created', 'id')
     fields = ('pk', 'timestamp_created', 'data__session_id', 'data__role', 'content',
               'data__scroll_links', 'data__hostname', 'data__phase')
     from .scroll import _sessions

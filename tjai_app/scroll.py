@@ -113,6 +113,7 @@ def _memory_jobs():
 
 
 def _feed(params, user_id=None, *, personal_admin=False):
+    opened = time.time()
     selected, q = scroll.filters(params)
     base = dialog_rows()
     # Leave earlier links and paging cursors usable even if they name a greeting.
@@ -202,6 +203,8 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if not isinstance(known, dict) or not known:
             raise ValueError('Invalid visible turns')
         start, end = float(params.get('low', 0)), float(params['high'])
+        if fixed := scroll.time_bounds(params):
+            rows = rows.filter(timestamp_created__gte=fixed[0], timestamp_created__lt=fixed[1])
         visible = rows.filter(timestamp_created__range=(start, end))
         revisions = dict(visible.values_list('pk', 'timestamp_modified'))
         diff = [pk for pk, revision in revisions.items() if known.get(pk) != revision]
@@ -211,6 +214,13 @@ def _feed(params, user_id=None, *, personal_admin=False):
         before = rows.filter(timestamp_created__lt=start).exists()
         after = len(later) > scroll.PAGE_SIZE
         sync = dict(drop=list(known.keys() - revisions.keys()), more=len(diff) > scroll.PAGE_SIZE)
+        if before and params.get('opened'):
+            # A recovery older than the loaded page should be reachable without
+            # silently inserting a disconnected island into the paging cursors.
+            older = rows.filter(timestamp_created__lt=start,
+                                timestamp_modified__gte=float(params['opened']))
+            sync['earlier'] = list(older.order_by('timestamp_created','pk').values_list(
+                'pk', 'timestamp_created'))
         # New curation never rewrites the source turn's modification time.
         pins = [dict(id=k, topicEligible=True) for k in revisions]
         from .scroll_tags import decorate as tags_for
@@ -336,6 +346,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
+        result['opened'] = opened
         if sync is not None:
             result['sync'] = sync
         result['promptTargets'] = targets

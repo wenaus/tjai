@@ -19,11 +19,9 @@ _HEADING = re.compile(
 
 def suggestions(text):
     """Prefer explicit section headings over mentions in ordinary prose."""
-    if len(text) < 100:
-        return set()
     prose = re.sub(r'(?ms)^(?:~~~|\x60\x60\x60).*?(?:^(?:~~~|\x60\x60\x60)|\Z)', '', text)
     return {m[1].split()[0].title() for m in _HEADING.finditer(prose)
-            if len(prose[m.end():].strip()) >= 45}
+            if prose[m.end():].strip(" *\t\r\n")}
 
 
 def index(turns):

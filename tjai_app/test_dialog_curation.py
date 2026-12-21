@@ -12,7 +12,7 @@ from django.test import TestCase
 from . import dialog_curation as c, dialog_intervals, dialog_artifacts, scroll_tags
 from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_TAG
 from .models import (AppLog, Context, DialogArtifact, DialogInterval, DialogReview,
-                     DialogTopic, DialogTurnTag, Entry, Tag)
+                     DialogTopic, DialogTurnTag, DialogWork, DialogRun, Entry, Tag)
 from .scroll_topics import change
 
 
@@ -49,8 +49,8 @@ class ReviewTests(TestCase):
                    f'[Measurements]({self.url})')
         self.topic = int(change(dict(action='create', name='Optical instruments')))
         self.result = dict(
-            intervals=[dict(first=1, last=4, topics=[self.topic], title='Measuring mirror distortion')],
-            tags=[dict(turn=2, tag='Design')],
+            intervals=[dict(first=1, last=5, topics=[self.topic], title='Measuring mirror distortion')],
+            tags=[dict(turn=3, tag='Design')],
             artifacts=[dict(link=1, title='Mirror alignment measurements', topics=[self.topic])])
 
     def packet(self):
@@ -60,7 +60,7 @@ class ReviewTests(TestCase):
     def test_review_and_late_reply(self):
         packet = self.packet()
         self.assertNotIn('browser noise', packet.prompt)
-        self.assertNotIn('Temporary commentary', packet.prompt)
+        self.assertIn('Temporary commentary', packet.prompt)
         self.assertNotIn(self.url, packet.prompt)
         self.assertNotIn(self.rows[0].pk, packet.prompt)
         preview = c.apply(packet, self.result, dry_run=True)
@@ -142,7 +142,7 @@ class ReviewTests(TestCase):
                    'tilt is significant, one side will improve while the other gets worse. '
                    'The focus setting for the whole detector gives a useful cross check.')
         packet = self.packet()
-        self.result['intervals'][0].update(last=6, topics=[], new_topic='Focal plane alignment')
+        self.result['intervals'][0].update(last=7, topics=[], new_topic='Focal plane alignment')
         outcome = c.apply(packet, self.result)
         self.assertEqual(outcome['topics'], 1)
         self.assertEqual(outcome['intervals'], 1)
@@ -156,22 +156,78 @@ class ReviewTests(TestCase):
             self.write('user', 'Adjust the spacing please')
             self.write('assistant', 'Done')
         packet = c.pack(c.pending(1, time.time())[0])
-        outcome = c.apply(packet, dict(
-            intervals=[dict(first=1, last=6, topics=[], new_topic='Adjusting spacing',
-                            title='Adjust spacing on the page')],
-            tags=[dict(turn=1, tag='Decision'), dict(turn=2, tag='Design')], artifacts=[]))
-        self.assertEqual(outcome['skipped'], 3)
+        # Editorial judgment belongs to the reviewer. It can abstain entirely.
+        outcome = c.apply(packet, dict(intervals=[], tags=[], artifacts=[]))
+        self.assertEqual(outcome['skipped'], 0)
         self.assertEqual(DialogTopic.objects.count(), 1)
         self.assertFalse(DialogTurnTag.objects.exists())
+
+    def test_long_exchange_survives_restart_and_aging(self):
+        empty = dict(intervals=[], tags=[], artifacts=[])
+        c.apply(self.packet(), empty)
+        prompt = self.write('user', 'Run the comparison.')
+        self.write('assistant', 'A' * 32000 + 'middle signal' + 'B' * 34000 + 'tail signal')
+        now = time.time()
+        seen = ''
+        first = None
+        while True:
+            batches = c.pending(1, now, enqueue=True)
+            if not batches:
+                break
+            p = c.pack(batches[0])
+            seen += ''.join(row['text'] for row in json.loads(p.prompt)['turns'])
+            result = c.apply(p, empty)
+            if p.next_offset:
+                first = first or p
+                self.assertEqual(result['exchanges'], 0)
+                self.assertFalse(DialogReview.objects.filter(pk=prompt.pk).exists())
+                self.assertTrue(DialogWork.objects.get(pk=prompt.pk).progress)
+                with self.assertRaises(ValueError):
+                    c.apply(first, empty)
+            now += 10 * 86400
+            self.assertLess(len(seen), 100000)
+        self.assertIn('middle signal', seen)
+        self.assertIn('tail signal', seen)
+        self.assertEqual(seen.count('A'), 32000)
+        self.assertFalse(DialogWork.objects.exists())
+        self.assertTrue(DialogReview.objects.filter(pk=prompt.pk).exists())
+
+    def test_late_final_and_short_decision(self):
+        empty = dict(intervals=[], tags=[], artifacts=[])
+        now = time.time()
+        c.apply(c.pack(c.pending(1, now, enqueue=True)[0]), empty)
+        c.pending(1, now+8*86400, enqueue=True)
+        final = self.write('assistant', 'All signatures resolved.', phase='final')
+        final.timestamp_modified = now+9*86400
+        final.save()
+        p = c.pack(c.pending(1, now+9*86400, enqueue=True)[0])
+        n = next(i for i,t in p.turns.items() if t.id == final.pk)
+        self.assertEqual(c.apply(p, dict(empty, tags=[dict(turn=n, tag='Status')]))['tags'], 1)
+        self.assertFalse(DialogWork.objects.exists())
+
+    def test_unlimited_links_and_tags(self):
+        self.write('peer', 'Boundary')
+        for i in range(7):
+            self.write('user', 'Choose protocol B.')
+            self.write('assistant', ' '.join(f'[Study {i}-{j}](https://example.org/{i}/{j})' for j in range(10)))
+        p = c.pack(c.pending(1, time.time())[0])
+        self.assertEqual(len(p.links), 70)
+        result = c.apply(p, dict(intervals=[],
+            tags=[dict(turn=i, tag='Decision') for i,t in p.turns.items() if t.role == 'user'],
+            artifacts=[dict(link=i,title=f'Protocol comparison {i}',topics=[self.topic]) for i in p.links]))
+        self.assertEqual((result['tags'], result['artifacts']), (7,70))
 
     @patch('tjai_app.dialog_curation.review')
     def test_metered_failure(self, review):
         from types import SimpleNamespace
-        review.side_effect = c.ModelError(SimpleNamespace(input_tokens=900, output_tokens=4800))
+        review.side_effect = c.ModelError(SimpleNamespace(input_tokens=900, output_tokens=4800,
+                                                          cache_read_input_tokens=80), truncated=True)
         output = io.StringIO()
         with self.assertRaises(CommandError):
             call_command('curate_dialog', apply=True, stdout=output)
         self.assertEqual(json.loads(output.getvalue())['output_tokens'], 4800)
+        self.assertEqual(DialogRun.objects.get().counts['cached_tokens'], 80)
+        self.assertEqual(DialogWork.objects.get(pk=self.rows[0].pk).progress['output'], 9600)
         self.assertFalse(DialogReview.objects.exists())
 
     @patch('tjai_app.dialog_curation.review')

@@ -48,8 +48,8 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
     if not turns or turns[0].pk != first or turns[-1].pk != last:
         raise ValueError('Choose visible endpoints in one session.')
     prompts = sum(t.data['role'] == 'user' for t in turns)
-    if prompts < 2 or prompts == len(turns):
-        raise ValueError('Choose a discussion with at least two prompts and a reply.')
+    if not prompts or prompts == len(turns) or len(turns) < 3:
+        raise ValueError('Choose a discussion with a prompt, a reply and further discussion.')
 
     selected = {resolve(str(name), create_topics) for name in names}
     if any(topics.key(title) == topics.key(t.name) for t in selected):

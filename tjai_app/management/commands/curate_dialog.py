@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from tjai_app import dialog_curation as curator
-from tjai_app.models import AppLog
+from tjai_app.models import AppLog, DialogWork, DialogRun
 
 
 class Command(BaseCommand):
@@ -23,19 +23,27 @@ class Command(BaseCommand):
         mode.add_argument('--apply', action='store_true', help='Commit each successful batch')
 
     def handle(self, *args, **opts):
-        if not 1 <= opts['days'] <= 31 or not 1 <= opts['limit'] <= 20:
-            raise CommandError('Choose 1–31 days and 1–20 calls.')
+        if opts['days'] < 1 or opts['limit'] < 1:
+            raise CommandError('Choose positive days and a positive call budget.')
         totals = Counter(calls=0)
         failed = 0
         try:
-            batches = curator.pending(opts['days'], time.time(), opts['session'])
+            batches = curator.pending(opts['days'], time.time(), opts['session'], enqueue=opts['apply'])
             totals['pending'] = sum(x.fresh for b in batches for x in b)
-            # Reserve one slot for older work. Rotate it so a malformed batch
-            # cannot keep all later batches waiting behind the same failure.
+            # Keep capacity for recent arrivals and the oldest outstanding work.
+            # Rotate failures behind work that has not had a chance to run.
             limit = opts['limit']
-            if limit > 1 and len(batches) > limit:
-                older = batches[limit-1:]
-                batches = batches[:limit-1] + [older[int(time.time() // 900) % len(older)]]
+            attempts = dict(DialogWork.objects.exclude(error='').values_list('turn', 'attempted'))
+
+            def priority(batch):
+                t = next(x.turns[0] for x in batch if x.fresh)
+                return attempts.get(t.id, t.stamp)
+
+            if len(batches) > limit:
+                oldest = min(batches, key=priority)
+                batches.remove(oldest)
+                batches.sort(key=lambda b: next(x.turns[0].id for x in b if x.fresh) in attempts)
+                batches = batches[:limit-1] + [oldest]
             for batch in batches[:limit]:
                 try:
                     packet = curator.pack(batch)
@@ -43,19 +51,24 @@ class Command(BaseCommand):
                     if not (opts['apply'] or opts['dry_run']):
                         continue
                     totals['calls'] += 1
+                    totals['retries'] += int(packet.retry)
                     result, tokens_in, tokens_out = curator.review(packet)
-                    totals.update(input_tokens=tokens_in, output_tokens=tokens_out)
+                    totals.update(input_tokens=tokens_in, cached_tokens=packet.cached_tokens, output_tokens=tokens_out)
                     totals.update(curator.apply(packet, result, dry_run=opts['dry_run']))
                 except Exception as exc:
                     failed += 1
                     if isinstance(exc, curator.ModelError):
                         totals.update(exc.tokens)
+                    if opts['apply']:
+                        curator.failed(batch, exc)
                     self.record_error(exc)
-                    if totals['calls'] and not totals['input_tokens']:
+                    if totals['calls'] and not (totals['input_tokens'] or totals['cached_tokens']):
                         break
         except Exception as exc:
             self.record_error(exc)
             failed += 1
+        if opts['apply']:
+            DialogRun.objects.create(stamp=time.time(), counts=dict(totals, failures=failed))
         self.stdout.write(json.dumps(dict(totals, failures=failed)))
         if failed:
             raise CommandError('Dialog review incomplete. Failed batches remain pending.')

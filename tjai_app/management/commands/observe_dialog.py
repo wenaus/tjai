@@ -22,8 +22,8 @@ class Command(BaseCommand):
         parser.add_argument('--dry-run', action='store_true')
 
     def handle(self, *args, **options):
-        if not 1 <= options['days'] <= 31:
-            raise CommandError("Choose 1–31 days.")
+        if options['days'] < 1:
+            raise CommandError("Choose a positive day count.")
         seed = json.load(sys.stdin) if options['seed_stdin'] else {}
         if not isinstance(seed, dict) or not all(isinstance(v, list) for v in seed.values()):
             raise CommandError("Expected names mapped to lists of aliases.")

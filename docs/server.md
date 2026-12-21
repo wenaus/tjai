@@ -289,32 +289,48 @@ flock -n /tmp/curate_dialog.lock .venv/bin/python manage.py curate_dialog --days
 ```
 
 Cron runs the command with `--apply --limit 2` every 15 minutes outside
-02:00–04:30 Eastern. Quiet runs make no model calls. The regular lookback
-also catches work completed during the maintenance window. The first slot
-prioritizes recent exchanges. A second slot rotates through older batches.
-Each batch can add up to three intervals, one new subject, five tags and
-eight references. Automatic intervals need two prompts, two replies of
-at least 25 words and 100 words in total. A new subject needs at least
-three prompts and 180 words. Manual curation remains available for short
-discussions.
+02:00–04:30 Eastern. The call budget is adjustable. When work exceeds the
+budget the scheduler reserves a slot for the oldest work and rotates failed
+attempts. A quiet run makes no model calls.
 
-`--session` restricts review to a session name or native ID. `--days` sets
-the lookback (default 7, maximum 31). `--limit` caps model calls per run
-(default 1, maximum 20). Each request contains excerpts from a single
-conversation, numbered link hints and the topic catalogue. Peer messages,
-imported team traffic, unattended jobs and commentary are excluded. The
-model selects references by number. The server resolves the original URLs
-locally and checks them against the assistant replies.
+`--session` narrows the command to a named or native session. `--days` sets
+the initial discovery window (default seven days). The first scheduled pass
+includes the earlier reviewer's starting window and rechecks legacy excerpt
+reviews. Subsequent passes also use arrival time to recover changed dialog.
+Outstanding exchanges stay in DialogWork across runs even after the window
+moves forward. A final event makes an exchange eligible immediately. Otherwise
+the scheduler waits for six minutes of quiet.
 
-The review starts with exchanges quiet for six minutes. Up to five earlier
-exchanges provide context. A late or edited turn changes the exchange
-signature and makes it eligible again. The model call runs outside the
-database transaction. The writer checks the source and existing decisions
-under the topic lock, skips conflicts, and records the reviewed exchanges
-and IDs of additions in DialogReview (0042). Existing intervals, tags,
-artifact titles and reader exclusions take precedence. Each batch commits
-independently. A failure leaves its exchanges pending. The command prints
-counts only and records error classes in AppLog under `curate_dialog`.
+The reviewer reads eligible personal text in sections. Progress includes a
+source signature and a section offset. DialogReview is written only after
+the last section. A changed signature restarts review. A truncated response
+leaves that section pending and increases output capacity for the retry.
+The call runs outside the database transaction. Under the topic lock, the
+writer checks revisions and preserves existing intervals, corrections, tags
+and product titles. Use substantive discussion for intervals and individual
+tags or products for standalone decisions and reports. Keep titles concise.
+
+Peer text, imported team traffic and unattended jobs are excluded. Suspected
+credentials are withheld. The reviewer selects numbered references and the
+server checks the original destinations locally. The command logs counts
+and records failure classes in AppLog. DialogRun stores counts including
+cached and uncached token usage.
+
+### Scroll health and delivery
+
+Health is private to the operator. It shows recorder check-ins, queued prompts,
+last dialog and write times, outstanding reviews and reported model usage
+over the previous day. The cost range uses Flash peak and off-peak rates.
+A recorded prompt stays with its native session until claimed or cancelled.
+Individual network attempts can time out. Retry the same draft to recover
+its receipt. Cancellation is available until dispatch.
+
+Each recorder host runs `computers/common/recover_dialog.py` from tjconfig
+at startup and every minute with the hooks' environment. It resumes local
+jobs and sends aggregate counts to `/tjai/api/dialog/recorder`. An empty queue
+does not prove a client produced a Stop event. Compare source and last-write
+times if a session appears behind. Live Scroll checks the loaded records by
+revision and shows a link for earlier updates outside the loaded page.
 
 Select a topic for its history and links across sessions. Active topics show
 first, with All for the full list. Use + Topic to create one and drag it to a

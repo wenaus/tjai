@@ -101,6 +101,11 @@ def register(items, session_id=None, create_topics=False):
     if not items:
         raise ValueError('Supply at least one reference.')
     lock()
+    if len(items) > 30:
+        saved = []
+        for pos in range(0, len(items), 30):
+            saved.extend(register(items[pos:pos+30], session_id, create_topics)['saved'])
+        return {'saved': saved}
     ids = {i['turn_id'] for i in items if isinstance(i.get('turn_id'), str)}
     rows = sources().in_bulk(ids)
     current = None

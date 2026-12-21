@@ -485,11 +485,11 @@ work worth revisiting, read the neighboring turns with `get_dialog`. Ask what
 someone would come back to learn. Routine changes, label corrections, incidental
 mentions and status reports seldom qualify. Leave them unmarked.
 
-Call `curate_dialog_interval` with a brief descriptive `title`, one to three
+Call `curate_dialog_interval` with a brief descriptive `title`, the relevant
 `topics` from `list_dialog_topics`, and the exact `first` and `last` turn IDs.
 To end at the current prompt, supply your TJAI session UUID in `session_id`
 instead of `last`. Keep the boundaries tight within one native session.
-The minimum of two prompts and a reply is only a guard against isolated hits.
+Use tags or artifacts for isolated reports and decisions.
 Reusing the first ID revises that interval. Reader exclusions take precedence.
 The minute job can suggest search matches but cannot promote them to the plot.
 

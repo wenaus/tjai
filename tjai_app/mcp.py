@@ -840,7 +840,7 @@ async def curate_dialog_interval(title: str, topics: list[str | int], first: str
     central topics from list_dialog_topics. A subtopic already includes its work in the parent.
     Read neighboring turns with
     get_dialog. Supply first and last turn IDs bounding a substantive stretch
-    in one session, with at least two prompts and a reply. Skip routine tweaks,
+    in one session, with sustained engagement. Skip routine tweaks,
     status and asides. To end at the latest prompt give session_id instead of last.
     Reuse the first turn to revise the selection. Reader removals take priority.
     """
@@ -862,7 +862,7 @@ async def register_dialog_artifacts(items: list[dict], session_id: str = None,
     user prompt. For past dialog set turn_id to the exact recorded turn on each item.
     A cited assistant reply must contain that URL. Re-registering a destination in
     a topic revises its title and source. Set create_topics only for intentional
-    new names. Up to 30 items, saved together. Never include secrets or signed links.
+    new names. All items are saved together. Never include secrets or signed links.
     """
     from .dialog_artifacts import register
     try:

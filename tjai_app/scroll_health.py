@@ -9,7 +9,7 @@ from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from .models import DialogRun, DialogWork, Entry, SysConfig, DIALOG_SHOWN
+from .models import DialogRun, DialogWork, SysConfig
 from .dialog_context import CURRENT_DIALOG_CONTEXT
 
 PREFIX = 'dialog_recorder_'
@@ -51,10 +51,10 @@ def health(request):
     usage['low'] = (.15*usage['input_tokens'] + .003*usage['cached_tokens'] + .60*usage['output_tokens'])/1e6
     sessions = []
     if request.GET.get('detail'):
-        from .scroll import _sessions
+        from .scroll import _sessions, dialog_rows
         names = _sessions(int(time.monotonic() // 60))[0]
-        rows = Entry.objects.filter(DIALOG_SHOWN, context_id=CURRENT_DIALOG_CONTEXT,
-            data__role__in=['user','assistant']).exclude(data__content_type='thinking').order_by()
+        rows = dialog_rows().filter(context_id=CURRENT_DIALOG_CONTEXT,
+            data__role__in=['user','assistant']).order_by()
         rows = rows.filter(data__session_id__in=list({key[0] for key in names}))
         grouped = rows.values('data__hostname','data__session_id','data__client').annotate(
             last=Max('timestamp_created'), arrival=Max('timestamp_modified'))
@@ -68,7 +68,9 @@ def health(request):
                     item[k] = max(item[k], row[k])
         sessions = sorted(grouped_names.values(), key=lambda row: -row['last'])
     last = runs[0]['stamp'] if runs else None
-    warning = (any(h['errors'] or h['rejected'] or now-h['seen']>180 for h in hosts)
+    warning = (not last or now-last > 3*3600 or not hosts or any(
+        h['errors'] or h['rejected'] or now-h['seen'] > 180 or
+        (h['pending'] and now-h['oldest'] > 180) for h in hosts)
                or queue['failed'] or (runs and runs[0]['counts'].get('failures')))
     return JsonResponse(dict(hosts=hosts, queue=queue, usage=usage, sessions=sessions,
                              last=last, warning=bool(warning)))

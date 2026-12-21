@@ -63,10 +63,13 @@ class TopicTest(TestCase):
             data=dict(role='assistant', session_id='left', client='test', phase='final'))
         Tag.objects.create(entry=row, tag_name=DIALOG_TAG)
         Entry.objects.filter(pk=rows[1]['id']).update(content='revised', timestamp_modified=time.time())
-        poll = self.client.post(feed, dict(hours=24, low=rows[0]['time'], high=rows[-1]['time'],
+        earlier = self.ids[0]
+        Entry.objects.filter(pk=earlier).update(timestamp_modified=time.time())
+        poll = self.client.post(feed, dict(hours=24, low=rows[0]['time'], high=rows[-1]['time'], opened=time.time()-1,
             visible=json.dumps(known))).json()
         self.assertEqual([r['id'] for r in poll['turns']], [rows[1]['id'], row.pk])
         self.assertEqual(poll['sync']['drop'], [])
+        self.assertIn(earlier, [t[0] for t in poll['sync']['earlier']])
         self.assertEqual(poll['turns'][1]['time'], stamp)
 
     def test_range_count(self):
