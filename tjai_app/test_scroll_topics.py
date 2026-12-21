@@ -52,6 +52,18 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_range_count(self):
+        feed = reverse('scroll_feed')
+        past = time.time() - 5 * 86400
+        Entry.objects.filter(pk__in=self.ids[:3]).update(timestamp_created=past)
+        for days, total in [(3, 62), (7, 65)]:
+            query = dict(start=int(time.time()) - days * 86400, until=int(time.time()), hours=24)
+            first = self.client.get(feed, query).json()
+            self.assertEqual(first['total'], total)
+            self.assertEqual(len(first['turns']), 60)
+            rest = self.client.get(feed, dict(query, before=first['turns'][0]['id'])).json()
+            self.assertEqual(len(rest['turns']), total - 60)
+
     def test_dialog_tags(self):
         from .scroll_tags import set_tag
         from .dialog_intervals import curate

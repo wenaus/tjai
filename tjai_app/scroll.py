@@ -277,6 +277,19 @@ def _feed(params, user_id=None, *, personal_admin=False):
         from .scroll_tags import decorate
         decorate(turns)
         result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params, participants)
+        if subject and not q and not tag:
+            result['total'] = result['topics']['stats']['count']
+        elif not params.get('before') and not params.get('after'):
+            # Count bounded views once at entry, never scan all history on a poll.
+            if not before and not after:
+                result['total'] = len(turns)
+            elif bounds := scroll.time_bounds(params):
+                window = dict(timestamp_created__gte=bounds[0], timestamp_created__lt=bounds[1])
+                result['total'] = rows.filter(**window).count()
+                if additional is not None:
+                    result['total'] += additional.filter(**window).count()
+            elif tag:
+                result['total'] = rows.count()
     return result
 
 
