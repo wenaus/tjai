@@ -93,7 +93,7 @@ def health(request):
                    'New dialog from this computer may be delayed. It may be asleep or offline.',
                    host['seen'])
     if queue['failed'] or (runs and runs[0]['counts'].get('failures')):
-        notice('Some dialog could not be classified',
+        notice('Some dialog still needs topic review',
                'Recent topics, tags and artifacts may be incomplete. The original dialog remains available.')
     elif not last or now-last > 3*3600:
         notice('Topic updates are delayed',
