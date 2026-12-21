@@ -81,19 +81,21 @@ def _sessions(minute):
     return by_key, by_name, agents
 
 
-def _recent_people(newest, local):
-    """Last authored turn per person, independent of paging and search."""
-    recent = newest.filter(context_id=TEAMCOMMS_DIALOG_CONTEXT,
-                           timestamp_created__gte=time.time() - 7 * 86400)
-    people = {}
+def _weekly_people(newest, local, state, fresh):
+    """Connection history determines membership. Authored turns only supply links."""
+    cutoff = time.time() - 7 * 86400
+    people = {r['id']: dict(name='Torre' if r['id'] == local else r['name'],
+                            latest=r['latest'], online=r['count'] if fresh else 0)
+              for r in state.get('weekly_people', []) if r['latest'] >= cutoff}
+    if not people:
+        return []
+    recent = newest.filter(context_id=TEAMCOMMS_DIALOG_CONTEXT, timestamp_created__gte=cutoff)
     for author, stamp, turn in recent.values_list('data__author_identity', 'timestamp_created', 'pk'):
-        if not author:
-            continue
-        key, name = person(author)
-        if key not in people:
-            people[key] = dict(name='Torre' if key == local else name,
-                               via_ai=author.get('participant_kind') == 'ai', latest=stamp, turn=turn)
-    return list(people.values())
+        if author:
+            row = people.get(person(author)[0])
+            if row is not None and 'turn' not in row:
+                row.update(turn=turn, contributed=stamp)
+    return sorted(people.values(), key=lambda p: (not p['online'], -p['latest']))
 
 
 def dialog_rows():
@@ -331,10 +333,17 @@ def _feed(params, user_id=None, *, personal_admin=False):
             'data__session_id', 'data__hostname', 'data__client', 'context_id', 'timestamp_created').first()
         if last:
             choices[identify(*last[:4])]['latest'] = last[4]
+    # TeamComms marks a receiver stale after 90 seconds. A failed importer
+    # must not keep old green indicators or picker destinations alive.
+    fresh = state.get('presence_at', 0) >= opened - 90
+    people = (_weekly_people(newest, local, state, fresh)
+              if personal_admin and state.get('source') == TC_URL else [])
+    if people and matching is None:
+        live.add(identify(None, None, None, TEAMCOMMS_DIALOG_CONTEXT))
     # Metadata for a loaded card is not evidence of a selectable session.
     session_choices = sorted(key for key, info in choices.items() if 'latest' in info or key in live)
     if TEAMCOMMS in choices:
-        choices[TEAMCOMMS]['people'] = _recent_people(newest, local)
+        choices[TEAMCOMMS]['people'] = people
     for key, label in BOARDS.items():
         stats = Entry.objects.filter(board_filter([key], user_id)).aggregate(
             count=Count('pk'), latest=Max('timestamp_modified'), lastEntry=Max('timestamp_created'))
@@ -351,7 +360,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
             result['sync'] = sync
         result['promptTargets'] = targets
         if local and state.get('source') == TC_URL:
-            result['teamTargets'] = {'owner': local, 'people': state.get('online_people')}
+            result['teamTargets'] = {'owner': local, 'people': state.get('online_people') if fresh else None}
         if user_id is not None:
             result['queuedPrompts'] = scroll_prompts.queued(user_id)
         if params.get('receipt') and user_id is not None:

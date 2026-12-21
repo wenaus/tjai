@@ -37,11 +37,14 @@ Message headers show the audience and topic when available. **Shared dialog**
 identifies transcript turns. Older local captures without a corresponding
 TeamComms import remain in their original dialog.
 
-**Active this week** stays visible alongside TeamComms and shows who
-contributed directly or through their AI in the past seven days, most recent
-first. Click a name to open that person's latest contribution. Receiving
-a message alone does not count as activity. Scroll omits automatic **AI Hi**
-greetings from the conversation and activity times. Dialog retains them.
+**Active this week** shows people with a TeamComms session online in the
+past seven days, including their AI sessions. Green means online now. Other
+names show time since last seen. The directory refreshes every minute and
+includes offline registrations. Dormant receivers use their last activity
+time because they can continue sending heartbeats. A name links to the
+person's latest visible contribution this week when one exists. Sending a
+message is optional. Scroll omits automatic **AI Hi** greetings from the
+conversation. Dialog retains them.
 
 Assistant turns show the model and effort recorded for that turn. When
 the model is missing, the speaker label uses the client name.
