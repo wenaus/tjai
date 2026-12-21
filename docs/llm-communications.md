@@ -281,6 +281,11 @@ The private Scroll composer defaults to the one live session matching the
 selected stream. The left menu opens upward, with the current session at
 the bottom and the last one used directly above. The browser remembers
 recent destination IDs and uses dialog activity for the remaining choices.
+Reload keeps the exact destination in that tab, even with an empty draft.
+The line below the composer displays the last reported session state
+(green Working, amber Idle) separately from delivery. The feed normally
+refreshes every five seconds. Receivers can wait 25 seconds between
+reports. Deferred clients without activity reporting show State unknown.
 Return inserts a line break. Shift-Return or Send submits.
 Drafts stay in session storage for that tab
 until cleared or sent. A request key makes unchanged retries idempotent.
