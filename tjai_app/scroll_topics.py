@@ -62,8 +62,9 @@ def activity(matches, params):
     start, end = time_bounds(params) or (end - hours * 3600, end)
     rows = sources().filter(timestamp_created__gte=start, timestamp_created__lt=end)
     events = matches.filter(stamp__gte=start, stamp__lt=end, turn__in=rows.values('pk'))
+    from .dialog_artifacts import timeline_products
     from .dialog_intervals import timeline
-    return dict(start=start, end=end, lanes=timeline(events))
+    return dict(start=start, end=end, lanes=timeline(events), artifacts=list(timeline_products(events)))
 
 
 def describe(turns, selected, session_rows=None, params=None):

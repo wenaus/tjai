@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
 from django.db import transaction
+from django.db.models import F
 
 from teamcomms.ui.topics import artifacts
 from .comms_models import LLMSession
@@ -16,6 +17,20 @@ def products(topic):
     authorized = visible().filter(topic=topic, turn__in=sources().values('pk'))
     return list(topic.products.filter(turn__in=authorized.values('turn'))
                 .order_by('-updated', 'id').values('url', 'title', 'turn'))
+
+
+def timeline_products(events):
+    """Date a reference by its visible source turn in this window, not when it was saved."""
+    refs = events.filter(topic__products__turn=F('turn')).order_by(
+        'stamp', '-topic__products__updated', 'topic__products__pk')
+    # One turn can register the same destination under several topics.
+    seen = set()
+    for ref in refs.values('turn', 'stamp', url=F('topic__products__url'),
+                           title=F('topic__products__title')):
+        key = (ref['turn'], ref['url'])
+        if key not in seen:
+            seen.add(key)
+            yield ref
 
 
 def resolve(value, create=False):

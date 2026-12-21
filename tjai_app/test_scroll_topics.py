@@ -91,6 +91,23 @@ class TopicTest(TestCase):
         self.assertIn(self.ids[50], hits)
         self.assertIn(self.ids[60], hits)
 
+    def test_timeline_artifacts(self):
+        feed = reverse('scroll_feed')
+        key = change(dict(action='create', name='Measurements'))
+        other = change(dict(action='create', name='Plans'))
+        ref = dict(url='https://example.org/guide', title='Relay design', topics=[key, other],
+                   turn_id=self.ids[0])
+        register([ref, dict(ref, url='https://example.org/other', turn_id=self.ids[-1])])
+        def markers(**params):
+            query = dict(hours=24, session='left', **params)
+            return self.client.get(feed, query).json()['topics']['timeline']['artifacts']
+        self.assertEqual([r['title'] for r in markers()], [ref['title']])
+        self.assertEqual(markers(until=int(Entry.objects.get(pk=self.ids[0]).timestamp_created)), [])
+        change(dict(action='remove', id=key, turn=self.ids[0]))
+        self.assertEqual(len(markers()), 1)
+        change(dict(action='remove', id=other, turn=self.ids[0]))
+        self.assertEqual(markers(), [])
+
     def test_timeline(self):
         from .dialog_intervals import curate
         feed = reverse('scroll_feed')
