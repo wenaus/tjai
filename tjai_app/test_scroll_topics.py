@@ -167,6 +167,9 @@ class TopicTest(TestCase):
         self.assertEqual(topic['stats']['count'], 5)
         self.assertEqual([r['turn'] for r in topic['timeline']['artifacts']], [self.ids[12]])
         self.assertEqual([r['turn'] for r in topic['artifacts']], [self.ids[12]])
+        self.assertEqual(topic['artifacts'][0]['intervals'], ['Choose a receiver'])
+        self.assertEqual(topic['artifacts'][0]['stamp'], Entry.objects.get(pk=self.ids[12]).timestamp_created)
+        self.assertEqual(topic['artifacts'][0]['session'], 'test')
 
     def test_timeline(self):
         from .dialog_intervals import curate

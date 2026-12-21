@@ -64,35 +64,40 @@ def timeline_bounds(params):
 
 def participants(topic, params):
     """Include an ongoing conversation without writing speculative topic links."""
-    rows = sources()
     if 'hours' not in params:
-        return selected_rows(rows, topic)
+        return selected_rows(sources(), topic)
     start, end = timeline_bounds(params)
     window = dict(timestamp_created__gte=start, timestamp_created__lt=end)
-    rows = rows.filter(**window)
+    dialog = sources(boundaries=True).filter(**window)
+    rows = dialog.exclude(data__role='peer')
     links = visible().filter(topic=topic)
     reviewed = highlights(links)
     # Browse topics also offers unreviewed candidates. Once a topic has
     # reviewed dialog, a keyword alone cannot establish participation.
     if not reviewed.exists():
         return rows.filter(pk__in=links.values('turn'))
-    confirmed = Q(pk__in=reviewed.values('turn')) | Q(pk__in=links.filter(
-        turn__in=topic.products.values('turn')).values('turn'))
-    if params.get('interval') or (params.get('until') and params.get('live') != '1'):
-        return rows.filter(confirmed)
+    # Paging, session choices and stats each use this set. Resolve it once
+    # rather than repeating the interval and reference joins for each query.
+    selected = set(reviewed.filter(stamp__gte=start, stamp__lt=end).values_list('turn', flat=True))
+    confirmed = selected.union(links.filter(stamp__gte=start, stamp__lt=end,
+        turn__in=topic.products.values('turn')).values_list('turn', flat=True))
+    if not selected or params.get('interval') or (params.get('until') and params.get('live') != '1'):
+        return rows.filter(pk__in=confirmed)
 
     # Look at the last reviewed subject in each native conversation, never
     # across restarts sharing a display name. A new review supersedes the
     # provisional continuation. Skip assistant work triggered by a peer.
-    anchors = reviewed.filter(stamp__gte=start, stamp__lt=end)
-    native = rows.filter(pk__in=anchors.values('turn')).order_by().values('data__session_id')
-    recent = sources(boundaries=True).filter(**window, data__session_id__in=native).exclude(
-        data__role='assistant', content__regex=r'^\s*::browser-complete\{[^\n]*\}\s*$')
-    marked = set(highlights(visible()).filter(stamp__gte=start, stamp__lt=end)
+    identity = ('data__hostname', 'data__session_id', 'data__client')
+    latest = rows.filter(pk__in=selected).order_by(*identity, '-timestamp_created', '-pk').distinct(*identity)
+    anchors = list(latest.values_list('data__session_id', 'timestamp_created'))
+    if not anchors:
+        return rows.filter(pk__in=confirmed)
+    since = min(stamp for _, stamp in anchors)
+    recent = dialog.filter(timestamp_created__gte=since, data__session_id__in=[s for s, _ in anchors])
+    marked = set(highlights(visible()).filter(stamp__gte=since, stamp__lt=end)
                  .values_list('turn', flat=True))
-    selected = set(anchors.values_list('turn', flat=True))
     pending, peers = {}, set()
-    fields = ('pk', 'data__hostname', 'data__session_id', 'data__client', 'data__role')
+    fields = ('pk', *identity, 'data__role')
     for pk, host, session, client, role in recent.order_by('timestamp_created', 'pk').values_list(*fields):
         if not session:
             continue
@@ -111,8 +116,12 @@ def participants(topic, params):
             if key not in peers:
                 pending[key].append(pk)
     continuation = [pk for turns in pending.values() for pk in turns]
-    excluded = topic.links.filter(accepted=False).values('turn')
-    return rows.filter(confirmed | Q(pk__in=continuation)).exclude(pk__in=excluded)
+    if continuation:
+        excluded = topic.links.filter(accepted=False, turn__in=continuation).values_list('turn', flat=True)
+        reports = rows.filter(pk__in=continuation, data__role='assistant',
+            content__regex=r'^\s*::browser-complete\{[^\n]*\}\s*$').values_list('pk', flat=True)
+        confirmed.update(set(continuation).difference(excluded, reports))
+    return rows.filter(pk__in=confirmed)
 
 
 def activity(matches, params):
@@ -156,7 +165,6 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
             interval = next((span for span in spans if span['first'] == params['interval']), None)
             result['interval'] = interval
     if selected:
-        from .dialog_artifacts import products
         from .scroll import _sessions
         sessions, links = set(), {}
         names = _sessions(int(time.monotonic() // 60))[0]
@@ -175,11 +183,24 @@ def describe(turns, selected, session_rows=None, params=None, participants=None)
             entries = entries.filter(timestamp_created__gte=bounds[0], timestamp_created__lt=bounds[1])
         fields = ('pk', 'timestamp_created', 'data__session_id', 'data__hostname', 'data__client')
         rows = list(entries.order_by('-timestamp_created').values_list(*fields))
-        for _, _, native, host, client in rows:
-            sessions.add(names.get((native, host, client)) or (host, native))
-        turn_ids = {r[0] for r in rows}
-        result['artifacts'] = [ref for ref in products(selected) if ref['turn'] in turn_ids]
-        refs = matches.filter(topic=selected, turn__in=turn_ids).exclude(artifacts={})
+        origins = {}
+        for turn, stamp, native, host, client in rows:
+            name = names.get((native, host, client))
+            sessions.add(name or (host, native))
+            origins[turn] = (stamp, name or host or client or '')
+        # Include the source even if it is many pages behind the current turn.
+        scoped = visible().filter(topic=selected, turn__in=list(origins))
+        products = selected.products.filter(turn__in=scoped.values('turn')).order_by('-updated', 'id')
+        result['artifacts'] = list(products.values('url', 'title', 'turn'))
+        titles = defaultdict(list)
+        marked = scoped.filter(turn__in=[ref['turn'] for ref in result['artifacts']],
+                               intervals__isnull=False).order_by('intervals__pk')
+        for turn, title in marked.values_list('turn', 'intervals__title'):
+            titles[turn].append(title)
+        for ref in result['artifacts']:
+            ref['stamp'], ref['session'] = origins[ref['turn']]
+            ref['intervals'] = titles[ref['turn']]
+        refs = scoped.exclude(artifacts={})
         for raw in refs.order_by('-stamp').values_list('artifacts', flat=True):
             for url, title in raw.items():
                 links.setdefault(url, title)
