@@ -407,6 +407,11 @@ The session list measures time since dialog. It excludes background memory
 jobs and sessions with only system or harness records. Service health and
 agent heartbeats are independent of this clock.
 
+Scroll shows a short notice at the right of the Tags row when dialog may be
+missing, topic updates are delayed or a prompt is waiting for delivery. Click
+it for details or to view or cancel a waiting prompt. When everything is
+current the notice disappears.
+
 A thin vertical line across all topic tracks follows the top visible turn
 in a selected interval. The time picker keeps Start above and End below
 one slider. Either handle can move independently down to a single minute.

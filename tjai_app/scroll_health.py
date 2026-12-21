@@ -68,9 +68,35 @@ def health(request):
                     item[k] = max(item[k], row[k])
         sessions = sorted(grouped_names.values(), key=lambda row: -row['last'])
     last = runs[0]['stamp'] if runs else None
-    warning = (not last or now-last > 3*3600 or not hosts or any(
-        h['errors'] or h['rejected'] or now-h['seen'] > 180 or
-        (h['pending'] and now-h['oldest'] > 180) for h in hosts)
-               or queue['failed'] or (runs and runs[0]['counts'].get('failures')))
+    notices = []
+
+    def notice(text, detail, since=None):
+        notices.append(dict(text=text, detail=detail, since=since))
+
+    if not hosts:
+        notice('No recorders have checked in', 'Scroll cannot confirm that new dialog is being saved.')
+    for host in hosts:
+        name = host['host']
+        if host['rejected']:
+            notice(f"Scroll rejected dialog from {name}",
+                   'The recorder has kept the rejected uploads for review on this computer.')
+        if host['errors']:
+            notice(f"{name} could not recover dialog",
+                   'Some turns may be missing. The recorder will retry pending uploads.')
+        if host['pending'] and now-host['oldest'] > 180:
+            notice(f"{name} has dialog waiting to upload",
+                   'Some turns may appear late. Scroll will put them at their original times.',
+                   host['oldest'])
+    for host in hosts:
+        if now-host['seen'] > 180:
+            notice(f"{host['host']} stopped checking in",
+                   'New dialog from this computer may be delayed. It may be asleep or offline.',
+                   host['seen'])
+    if queue['failed'] or (runs and runs[0]['counts'].get('failures')):
+        notice('Some dialog could not be classified',
+               'Recent topics, tags and artifacts may be incomplete. The original dialog remains available.')
+    elif not last or now-last > 3*3600:
+        notice('Topic updates are delayed',
+               'The automatic review has not run recently. New dialog may still need tags and topics.', last)
     return JsonResponse(dict(hosts=hosts, queue=queue, usage=usage, sessions=sessions,
-                             last=last, warning=bool(warning)))
+                             last=last, warning=bool(notices), notices=notices))
