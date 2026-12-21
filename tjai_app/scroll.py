@@ -148,10 +148,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
             raise ValueError('Unavailable topic')
         subject = scroll_topics.lookup(subject)
         # Determine participation before narrowing by session, search or page.
-        participants = scroll_topics.selected_rows(scroll_topics.sources(), subject)
-        if 'hours' in params:
-            start, end = scroll_topics.timeline_bounds(params)
-            participants = participants.filter(timestamp_created__gte=start, timestamp_created__lt=end)
+        participants = scroll_topics.participants(subject, params)
         if params.get('interval'):
             rows = scroll_topics.selected_rows(rows, subject, params['interval'])
         else:
@@ -262,7 +259,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
-        result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params)
+        result['topics'] = scroll_topics.describe(turns, subject, topic_rows, params, participants)
     return result
 
 

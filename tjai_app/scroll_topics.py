@@ -62,6 +62,59 @@ def timeline_bounds(params):
     return time_bounds(params) or (end - hours * 3600, end)
 
 
+def participants(topic, params):
+    """Include an ongoing conversation without writing speculative topic links."""
+    rows = sources()
+    if 'hours' not in params:
+        return selected_rows(rows, topic)
+    start, end = timeline_bounds(params)
+    window = dict(timestamp_created__gte=start, timestamp_created__lt=end)
+    rows = rows.filter(**window)
+    links = visible().filter(topic=topic)
+    reviewed = highlights(links)
+    # Browse topics also offers unreviewed candidates. Once a topic has
+    # reviewed dialog, a keyword alone cannot establish participation.
+    if not reviewed.exists():
+        return rows.filter(pk__in=links.values('turn'))
+    confirmed = Q(pk__in=reviewed.values('turn')) | Q(pk__in=links.filter(
+        turn__in=topic.products.values('turn')).values('turn'))
+    if params.get('interval') or (params.get('until') and params.get('live') != '1'):
+        return rows.filter(confirmed)
+
+    # Look at the last reviewed subject in each native conversation, never
+    # across restarts sharing a display name. A new review supersedes the
+    # provisional continuation. Skip assistant work triggered by a peer.
+    anchors = reviewed.filter(stamp__gte=start, stamp__lt=end)
+    native = rows.filter(pk__in=anchors.values('turn')).order_by().values('data__session_id')
+    recent = sources(boundaries=True).filter(**window, data__session_id__in=native).exclude(
+        data__role='assistant', content__regex=r'^\s*::browser-complete\{[^\n]*\}\s*$')
+    marked = set(highlights(visible()).filter(stamp__gte=start, stamp__lt=end)
+                 .values_list('turn', flat=True))
+    selected = set(anchors.values_list('turn', flat=True))
+    pending, peers = {}, set()
+    fields = ('pk', 'data__hostname', 'data__session_id', 'data__client', 'data__role')
+    for pk, host, session, client, role in recent.order_by('timestamp_created', 'pk').values_list(*fields):
+        if not session:
+            continue
+        key = (host, session, client)
+        if role == 'peer':
+            peers.add(key)
+        elif pk in marked:
+            peers.discard(key)
+            if pk in selected:
+                pending[key] = []
+            else:
+                pending.pop(key, None)
+        elif key in pending:
+            if role == 'user':
+                peers.discard(key)
+            if key not in peers:
+                pending[key].append(pk)
+    continuation = [pk for turns in pending.values() for pk in turns]
+    excluded = topic.links.filter(accepted=False).values('turn')
+    return rows.filter(confirmed | Q(pk__in=continuation)).exclude(pk__in=excluded)
+
+
 def activity(matches, params):
     start, end = timeline_bounds(params)
     rows = sources().filter(timestamp_created__gte=start, timestamp_created__lt=end)
@@ -71,7 +124,7 @@ def activity(matches, params):
     return dict(start=start, end=end, lanes=timeline(events), artifacts=list(timeline_products(events)))
 
 
-def describe(turns, selected, session_rows=None, params=None):
+def describe(turns, selected, session_rows=None, params=None, participants=None):
     items = {t.pk: dict(id=str(t.pk), name=t.name, auto=t.automatic, latest=t.changed, count=0)
              for t in Topic.objects.filter(discarded=False)}
     matches = visible()
@@ -107,7 +160,10 @@ def describe(turns, selected, session_rows=None, params=None):
         from .scroll import _sessions
         sessions, links = set(), {}
         names = _sessions(int(time.monotonic() // 60))[0]
-        entries = selected_rows(sources(), selected, params.get('interval') if params else None)
+        if participants is not None and not params.get('interval'):
+            entries = participants
+        else:
+            entries = selected_rows(sources(), selected, params.get('interval') if params else None)
         if session_rows is not None:
             entries = entries.filter(pk__in=session_rows.order_by().values('pk'))
         if interval:

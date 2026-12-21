@@ -108,6 +108,38 @@ class TopicTest(TestCase):
         change(dict(action='remove', id=other, turn=self.ids[0]))
         self.assertEqual(markers(), [])
 
+    def test_topic_live(self):
+        from .dialog_intervals import curate
+        feed = reverse('scroll_feed')
+        key = change(dict(action='create', name='Measurements'))
+        curate('Choose a receiver', [key], self.ids[32], self.ids[36])
+        topic = DialogTopic.objects.get(pk=key)
+        stray = Entry.objects.get(pk=self.ids[57])
+        topic.links.create(turn=stray.pk, stamp=stray.timestamp_created, reason='measurements')
+        params = dict(hours=24, topic=key)
+
+        def turns(**extra):
+            data = self.client.get(feed, dict(params, **extra)).json()
+            self.assertEqual(data['sessionChoices'], ['left'])
+            return [t['id'] for t in data['turns']]
+
+        fixed = dict(start=int(time.time()) - 7200, until=int(time.time()))
+        self.assertEqual(turns(), self.ids[32:40])
+        self.assertEqual(turns(**fixed), self.ids[32:37])
+        self.assertEqual(turns(**fixed, live=1), self.ids[32:40])
+        self.assertEqual(turns(interval=self.ids[32]), self.ids[32:37])
+        self.assertFalse(topic.links.filter(turn=self.ids[39]).exists())
+        peer = Entry.objects.get(pk=self.ids[38])
+        peer.data['role'] = 'peer'
+        peer.save(update_fields=['data'])
+        self.assertEqual(turns(), self.ids[32:38])
+        peer.data['role'] = 'user'
+        peer.save(update_fields=['data'])
+        change(dict(action='remove', id=key, turn=self.ids[37]))
+        self.assertEqual(turns(), self.ids[32:37] + self.ids[38:40])
+        change(dict(action='create', name='Plans', turn=self.ids[38]))
+        self.assertEqual(turns(), self.ids[32:37])
+
     def test_topic_focus(self):
         from .dialog_intervals import curate
         first = change(dict(action='create', name='Design'))
