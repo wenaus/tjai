@@ -1,4 +1,5 @@
 """Private operator prompts. One dialog turn and one exact-session notification."""
+from datetime import timedelta
 import hashlib
 import json
 import uuid
@@ -26,8 +27,16 @@ def supported(client, delivery):
 
 def targets():
     fields = ('id', 'native_id', 'name', 'host', 'client', 'delivery', 'state', 'model')
-    return [{k: s[k] for k in fields} for s in comms.list_sessions()
-            if supported(s['client'], s['delivery'])]
+    sessions = LLMSession.objects.filter(last_seen__gte=timezone.now() - timedelta(seconds=comms.FRESH_SECONDS)).exclude(state="offline").exclude(pk=comms.SCROLL_SENDER)
+    found = []
+    for session in sessions.order_by('host', 'name', 'id').iterator():
+        if not supported(session.client, session.delivery) or not comms._fresh(session):
+            continue
+        row = {key: getattr(session, key) for key in fields}
+        if comms.unanswered_since(session):
+            row['state'] = 'unresponsive'
+        found.append(row)
+    return found
 
 
 def digest(text):
@@ -46,8 +55,8 @@ def verified_destination(entry):
 
 def receipt(delivery):
     state = delivery.state
-    if state == 'pending' and delivery.message.created_at + comms.PROMPT_TTL <= timezone.now():
-        state = 'expired'
+    if state == 'failed' and delivery.detail == 'Cancelled by operator':
+        state = 'cancelled'
     return {'id': delivery.message_id, 'target': delivery.recipient_id, 'state': state}
 
 
@@ -56,6 +65,27 @@ def lookup(turn_id, user_id):
         message_id=turn_id, message__sender_id=comms.SCROLL_SENDER,
         message__sender_snapshot__operator=str(user_id)).first()
     return receipt(row) if row else None
+
+
+def queued(user_id):
+    pending = LLMDelivery.objects.filter(message__sender_id=comms.SCROLL_SENDER,
+        message__sender_snapshot__operator=str(user_id), state='pending').select_related('recipient')
+    return [dict(id=d.message_id, session=d.recipient.name, native=d.recipient.native_id,
+                 host=d.recipient.host, live=comms._fresh(d.recipient)) for d in pending]
+
+
+@transaction.atomic
+def cancel(pk, user_id):
+    row = LLMDelivery.objects.select_for_update().filter(message_id=pk,
+        message__sender_id=comms.SCROLL_SENDER, message__sender_snapshot__operator=str(user_id)).first()
+    if not row:
+        raise ValueError('Unknown prompt')
+    if row.state == 'pending':
+        row.state = 'failed'
+        row.detail = 'Cancelled by operator'
+        row.acknowledged_at = row.updated_at = timezone.now()
+        row.save(update_fields=['state','detail','acknowledged_at','updated_at'])
+    return receipt(row)
 
 
 @transaction.atomic
@@ -117,16 +147,16 @@ def send(request):
         return JsonResponse({'error': 'Expected JSON.'}, status=415)
     try:
         body = json.loads(request.body)
+        if isinstance(body, dict) and 'cancel' in body:
+            return JsonResponse(cancel(str(uuid.UUID(str(body['cancel']))), request.user.pk))
         target = str(uuid.UUID(str(body['target'])))
         request_id = str(uuid.UUID(str(body['request'])))
         text = body['text']
         if not isinstance(text, str) or not text.strip() or '\x00' in text:
             raise ValueError
         text.encode()
-    except (ValueError, TypeError, KeyError):
+    except (ValueError, TypeError, KeyError, AttributeError):
         return JsonResponse({'error': 'Invalid prompt or destination.'}, status=400)
-    if len(text) > 100000:
-        return JsonResponse({'error': 'Prompt exceeds 100,000 characters.'}, status=400)
     try:
         return JsonResponse(submit(request.user.pk, target, request_id, text))
     except ValueError as exc:

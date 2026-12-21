@@ -856,7 +856,7 @@ async def register_dialog_artifacts(items: list[dict], session_id: str = None,
                                     create_topics: bool = False) -> dict:
     """Curate products and important references in private Scroll during a conversation.
 
-    Each item has url (HTTP/S), title (a specific description, up to 180 characters),
+    Each item has url (HTTP/S), title (a specific description),
     topics (list of names or IDs from list_dialog_topics), and optionally turn_id.
     Before answering, pass your TJAI session UUID as session_id to use its latest
     user prompt. For past dialog set turn_id to the exact recorded turn on each item.

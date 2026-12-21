@@ -75,8 +75,8 @@ def decorate(turns):
 def set_tag(turn, tag, enabled, *, reader=False, notes=''):
     if tag not in TAGS or tag == 'Artifact' or type(enabled) is not bool:
         raise ValueError('Choose a descriptive tag. Artifact follows registered references.')
-    if not isinstance(notes, str) or len(notes) > 12000 or (notes and tag != 'Handoff'):
-        raise ValueError('Only a handoff can have notes, up to 12000 characters.')
+    if not isinstance(notes, str) or (notes and tag != 'Handoff'):
+        raise ValueError('Only a handoff can have notes.')
     lock()
     if not isinstance(turn, str) or not sources().filter(pk=turn).exists():
         raise ValueError('Choose a recorded personal dialog turn.')

@@ -46,6 +46,10 @@ PATH=/usr/local/bin:/usr/bin:/bin
 # Every minute — authorized TeamComms sent/received history for Dialog people filters
 * * * * * /var/www/tjai/.venv/bin/python /home/admin/github/tjai/scripts/sync_teamcomms_dialog.py >> /tmp/cron_teamcomms_dialog.log 2>&1
 
+# Recover stranded recorder workers and publish local queue counts.
+@reboot source ~/.env 2>/dev/null && python3 /home/admin/github/tjconfig/computers/common/recover_dialog.py >> /tmp/cron_recover_dialog.log 2>&1
+* * * * * source ~/.env 2>/dev/null && python3 /home/admin/github/tjconfig/computers/common/recover_dialog.py >> /tmp/cron_recover_dialog.log 2>&1
+
 # Follow recurring subjects in personal dialog. The job reports counts only.
 * * * * * flock -n /tmp/observe_dialog.lock /var/www/tjai/.venv/bin/python /var/www/tjai/manage.py observe_dialog --incremental --known-only >> /tmp/cron_observe_dialog.log 2>&1
 

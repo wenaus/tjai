@@ -22,7 +22,6 @@ FRESH_SECONDS = 90
 # An offline mailbox identity reserved for the authenticated web composer.
 # Registered clients always have UUIDv5 IDs. No MCP caller may send as Scroll.
 SCROLL_SENDER = "c02e886b-d59a-4280-b1aa-4890c3590aaa"
-PROMPT_TTL = timedelta(minutes=5)
 SESSION_STATES = {"idle", "active", "unknown", "offline"}
 # A name that already ends in an explicit instance number is a choice, not a base to number.
 _NUMBERED_NAME_RE = re.compile(r".+-\d+$")
@@ -59,6 +58,8 @@ def _oldest_unanswered(row, since):
 
 def unanswered_since(row):
     """When mail the session's model has not answered was first handed to its client; None while it answers."""
+    if row.state == "active" and _fresh(row):
+        return None
     acted = max(filter(None, [
         LLMDelivery.objects.filter(recipient_id=row.id, acknowledged_at__isnull=False)
         .order_by("-acknowledged_at").values_list("acknowledged_at", flat=True).first(),
@@ -359,10 +360,6 @@ def record_delivery(session_id, message_id, state, detail="", claim=False):
         if state != "uncertain":
             raise ValueError("A dispatch claim must use state uncertain")
         if row.state != "pending":
-            return {"claimed": False, "state": row.state, "message_id": row.message_id}
-        if row.message.sender_id == SCROLL_SENDER and row.message.created_at + PROMPT_TTL <= timezone.now():
-            row.state, row.updated_at, row.detail = "failed", timezone.now(), "Prompt expired before dispatch"
-            row.save(update_fields=["state", "detail", "updated_at"])
             return {"claimed": False, "state": row.state, "message_id": row.message_id}
     # An adapter report arriving after a model acknowledgment cannot undo it.
     if row.acknowledged_at is None:

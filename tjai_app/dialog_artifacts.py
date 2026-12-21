@@ -86,20 +86,20 @@ def validate(item):
     except (ValidationError, ValueError):
         raise ValueError('Use an HTTP(S) URL without credentials.') from None
     title = ' '.join(title.split()) if isinstance(title, str) else ''
-    if (not title or len(title) > 180 or title.casefold() in {
+    if (not title or title.casefold() in {
             'mail', 'email', 'link', 'here', 'document', 'file', 'results', 'report', 'source'}
             or title.lower().startswith(('http://', 'https://'))):
-        raise ValueError('Give this reference a descriptive title of up to 180 characters.')
-    if not isinstance(names, list) or not 1 <= len(names) <= 12:
-        raise ValueError('Provide a list of 1–12 topic names or IDs.')
+        raise ValueError('Give this reference a descriptive title.')
+    if not isinstance(names, list) or not names:
+        raise ValueError('Provide a list of topic names or IDs.')
     return url, title, names
 
 
 @transaction.atomic
 def register(items, session_id=None, create_topics=False):
     """Use the triggering prompt during a reply, or a recorded turn for retrospective work."""
-    if not 1 <= len(items) <= 30:
-        raise ValueError('Register 1–30 references at a time.')
+    if not items:
+        raise ValueError('Supply at least one reference.')
     lock()
     ids = {i['turn_id'] for i in items if isinstance(i.get('turn_id'), str)}
     rows = sources().in_bulk(ids)

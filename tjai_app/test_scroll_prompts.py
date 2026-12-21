@@ -75,6 +75,21 @@ class PromptTest(TestCase):
         self.assertEqual(self.post().status_code, 403)
         self.assertFalse(LLMDelivery.objects.filter(recipient_id=self.session).exists())
 
+    def test_health(self):
+        from .models import SysConfig
+        SysConfig.objects.update_or_create(key='gmail_addon_api_key', defaults=dict(
+            value='synthetic', timestamp_modified=1))
+        route = reverse('dialog_recorder')
+        payload = dict(host='test', oldest=1, pending=1, errors=1, rejected=0)
+        self.assertEqual(self.client.post(route, payload, content_type='application/json').status_code, 401)
+        self.assertEqual(self.client.post(route, payload, content_type='application/json',
+            HTTP_AUTHORIZATION='Bearer synthetic').status_code, 200)
+        data = self.client.get(reverse('scroll_health'), {'detail':'1'}).json()
+        self.assertTrue(data['warning'])
+        self.assertEqual(data['hosts'][0]['pending'], 1)
+        self.client.force_login(get_user_model().objects.create_user('outsider'))
+        self.assertEqual(self.client.get(reverse('scroll_health')).status_code, 403)
+
     def test_exact_session(self):
         turn = self.post().json()['id']
         with self.assertRaises(ValueError):
@@ -90,5 +105,11 @@ class PromptTest(TestCase):
         delivery = LLMDelivery.objects.get(message_id=turn)
         delivery.message.created_at = timezone.now() - timedelta(minutes=6)
         delivery.message.save()
-        self.assertEqual(self.post().json()['state'], 'expired')
+        self.assertEqual(self.post().json()['state'], 'pending')
+        self.assertTrue(comms.record_delivery(self.session, turn, 'uncertain', claim=True)['claimed'])
+
+    def test_cancel_and_long_prompt(self):
+        turn = self.post(text='example ' * 15000).json()['id']
+        result = self.client.post(self.url, {'cancel':turn}, content_type='application/json')
+        self.assertEqual(result.json()['state'], 'cancelled')
         self.assertFalse(comms.record_delivery(self.session, turn, 'uncertain', claim=True)['claimed'])

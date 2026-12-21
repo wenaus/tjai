@@ -15,8 +15,8 @@ from .scroll_topics import lock, sources
 def curate(title, names, first, last=None, session_id=None, create_topics=False):
     """The caller evaluates the discussion. Dates or keyword hits cannot establish its value."""
     title = ' '.join(title.split())
-    if not 1 <= len(title) <= 140 or not 1 <= len(names) <= 3:
-        raise ValueError('Give a specific title of up to 140 characters and one to three topics.')
+    if not title or not names:
+        raise ValueError('Give a specific title and at least one topic.')
     if bool(last) == bool(session_id):
         raise ValueError('Supply an ending turn or your TJAI session UUID.')
     lock()
@@ -28,16 +28,15 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
         raise ValueError('Choose two different personal dialog turns.')
     start, end = edges[first], edges[last]
     native = start.data.get('session_id')
-    if not native or not 0 <= end.timestamp_created - start.timestamp_created <= 86400:
-        raise ValueError('Choose a focused interval in one session within a day.')
+    if not native or end.timestamp_created < start.timestamp_created:
+        raise ValueError('Choose a focused interval in one session.')
     block = rows.filter(data__session_id=native,
                         timestamp_created__range=(start.timestamp_created, end.timestamp_created))
     block = block.filter(Q(timestamp_created__gt=start.timestamp_created) | Q(pk__gte=first),
                          Q(timestamp_created__lt=end.timestamp_created) | Q(pk__lte=last))
     turns = []
-    candidates = list(block.order_by('timestamp_created', 'id').only('content', 'data', 'timestamp_created')[:201])
-    if len(candidates) > 200:
-        raise ValueError('Choose a shorter discussion of up to 200 turns.')
+    candidates = block.order_by('timestamp_created', 'id').only(
+        'content', 'data', 'timestamp_created').iterator(200)
     for row in candidates:
         if any(row.data.get(k) != start.data.get(k) for k in ('hostname', 'client')):
             continue
@@ -47,7 +46,7 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
         if body.strip():
             turns.append(row)
     if not turns or turns[0].pk != first or turns[-1].pk != last:
-        raise ValueError('Choose visible endpoints in one session within 200 turns.')
+        raise ValueError('Choose visible endpoints in one session.')
     prompts = sum(t.data['role'] == 'user' for t in turns)
     if prompts < 2 or prompts == len(turns):
         raise ValueError('Choose a discussion with at least two prompts and a reply.')
@@ -93,7 +92,7 @@ def timeline(events):
     for (key, title), rows in groups.items():
         if inherited[key]:
             rows = sorted(set(rows).union(inherited[key]), key=lambda r: (r[1], r[0], r[2]))
-        for topic, spans in topics.timeline(rows, gap=86400).items():
+        for topic, spans in topics.timeline(rows, gap=float('inf')).items():
             for span in spans:
                 if span['count'] >= 3:
                     lanes[topic].append(dict(span, title=title))

@@ -52,6 +52,23 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_delayed_completion(self):
+        import json
+        feed = reverse('scroll_feed')
+        rows = self.client.get(feed, {'hours': 24}).json()['turns']
+        known = {r['id']:r['modified'] for r in rows}
+        stamp = rows[4]['time'] + 1
+        row = Entry.objects.create(id=str(uuid4()), kind='memory', context_id=CURRENT_DIALOG_CONTEXT,
+            content='Completed all measurements', timestamp_created=stamp, timestamp_modified=time.time(),
+            data=dict(role='assistant', session_id='left', client='test', phase='final'))
+        Tag.objects.create(entry=row, tag_name=DIALOG_TAG)
+        Entry.objects.filter(pk=rows[1]['id']).update(content='revised', timestamp_modified=time.time())
+        poll = self.client.post(feed, dict(hours=24, low=rows[0]['time'], high=rows[-1]['time'],
+            visible=json.dumps(known))).json()
+        self.assertEqual([r['id'] for r in poll['turns']], [rows[1]['id'], row.pk])
+        self.assertEqual(poll['sync']['drop'], [])
+        self.assertEqual(poll['turns'][1]['time'], stamp)
+
     def test_range_count(self):
         feed = reverse('scroll_feed')
         past = time.time() - 5 * 86400
@@ -190,7 +207,7 @@ class TopicTest(TestCase):
                       data=dict(role='assistant', session_id='busy', client='test')) for i in range(245)]
         Entry.objects.bulk_create(rows)
         Tag.objects.bulk_create([Tag(entry=row, tag_name=DIALOG_TAG) for row in rows])
-        self.assertEqual(view()['sessionChoices'], ['busy'])
+        self.assertEqual(view()['sessionChoices'], ['busy', 'left', 'right'])
         for i, name in enumerate(['active-one', 'idle-one', 'new-one', 'background']):
             native = str(uuid4())
             register_session(native, name, 'desktop', 'codex', delivery='codex_app_server',
@@ -204,7 +221,7 @@ class TopicTest(TestCase):
                 row.content = '## Memory Writing Agent: Phase 2'
             row.save()
         data = view()
-        self.assertEqual(data['sessionChoices'], ['active-one', 'busy', 'idle-one', 'new-one'])
+        self.assertEqual(data['sessionChoices'], ['active-one', 'busy', 'idle-one', 'left', 'new-one', 'right'])
         self.assertNotIn('latest', data['sessions']['new-one'])
         self.assertEqual(data['sessions']['idle-one']['latest'], Entry.objects.get(pk=self.ids[1]).timestamp_created)
         self.assertEqual(len(data['promptTargets']), 3)

@@ -451,6 +451,22 @@ class WrangleWorker(models.Model):
         db_table = 'wrangle_workers'
 
 
+class DialogWork(models.Model):
+    """Unfinished review. The prompt plus the transcript remain the source of truth."""
+    turn = models.CharField(max_length=36, primary_key=True)
+    stamp = models.FloatField(db_index=True)
+    signature = models.CharField(max_length=64)
+    progress = models.JSONField(default=dict)
+    error = models.CharField(max_length=100, blank=True, default='')
+    attempted = models.FloatField(default=0)
+
+
+class DialogRun(models.Model):
+    """Counts only. No prompt text, labels, or model output."""
+    stamp = models.FloatField(db_index=True)
+    counts = models.JSONField(default=dict)
+
+
 class DialogReview(models.Model):
     """One completed review per user exchange. Late replies change its signature."""
     turn = models.CharField(max_length=36, primary_key=True)
@@ -498,7 +514,7 @@ class DialogAssociation(models.Model):
 class DialogInterval(models.Model):
     """A specific piece of work selected for later reading in personal Scroll."""
     first = models.CharField(max_length=36, unique=True)
-    title = models.CharField(max_length=140)
+    title = models.TextField()
     links = models.ManyToManyField(DialogAssociation, related_name='intervals')
 
 
@@ -507,7 +523,7 @@ class DialogArtifact(models.Model):
     topic = models.ForeignKey(DialogTopic, on_delete=models.CASCADE, related_name='products')
     turn = models.CharField(max_length=36)
     url = models.URLField(max_length=2048)
-    title = models.CharField(max_length=180)
+    title = models.TextField()
     updated = models.FloatField()
 
     class Meta:

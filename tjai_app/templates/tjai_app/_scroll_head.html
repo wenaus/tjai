@@ -1,5 +1,5 @@
 {% if topic_write %}<meta name="scroll-topics" content="{{ topic_write }}" data-csrf="{{ csrf_token }}">
-<meta name="scroll-compose" content="{% url 'scroll_prompt' %}" data-csrf="{{ csrf_token }}" data-user="{{ request.user.pk }}">
+<meta name="scroll-compose" data-health="{% url 'scroll_health' %}" content="{% url 'scroll_prompt' %}" data-csrf="{{ csrf_token }}" data-user="{{ request.user.pk }}">
 <script defer src="{% url 'scroll_asset' 'composer.js' %}"></script>
 <script defer src="{% url 'scroll_asset' 'topics.js' %}"></script>{% endif %}
 <meta name="scroll-board" content="{{ board_write }}" data-seen="{% url 'scroll_seen' %}" data-csrf="{{ csrf_token }}" data-team="{{ team_board }}">

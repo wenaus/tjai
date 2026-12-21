@@ -1,6 +1,7 @@
 """Personal dialog source for the TeamComms scroll. Reads only the TJAI database."""
 from functools import lru_cache
 import secrets
+import json
 import time
 
 from django.contrib.auth.decorators import login_required
@@ -10,7 +11,8 @@ from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_safe
+from django.views.decorators.http import require_safe, require_http_methods
+from django.views.decorators.csrf import csrf_protect
 
 from teamcomms.ui import scroll
 from . import scroll_prompts, scroll_topics
@@ -171,7 +173,10 @@ def _feed(params, user_id=None, *, personal_admin=False):
             rows = notes
     if q:
         match = Q(search_vector=SearchQuery(fts_normalize(q), search_type='websearch', config='english'))
-        if since := scroll.search_since(params):
+        if 'days' not in params and 'hours' in params:
+            lo, hi = scroll_topics.timeline_bounds(params)
+            match &= Q(timestamp_created__gte=lo, timestamp_created__lt=hi)
+        elif since := scroll.search_since(params):
             match &= Q(timestamp_created__gte=since.timestamp())
         rows = rows.filter(match)
         if additional is not None:
@@ -189,7 +194,30 @@ def _feed(params, user_id=None, *, personal_admin=False):
         if tag:
             rows = tagged(scope, tag)
             additional = None
-    batch, before, after = scroll.window(rows, params, timestamp='timestamp_created', additional=additional)
+    sync = None
+    if personal_admin and not boards and params.get('visible') and additional is None and not q:
+        # Compare the actual displayed slice on every poll. Late inserts and
+        # modifications retain their source time, even with a delayed commit.
+        known = json.loads(params['visible'])
+        if not isinstance(known, dict) or not known:
+            raise ValueError('Invalid visible turns')
+        start, end = float(params.get('low', 0)), float(params['high'])
+        visible = rows.filter(timestamp_created__range=(start, end))
+        revisions = dict(visible.values_list('pk', 'timestamp_modified'))
+        diff = [pk for pk, revision in revisions.items() if known.get(pk) != revision]
+        batch = list(visible.filter(pk__in=diff[:scroll.PAGE_SIZE]).order_by('timestamp_created', 'pk'))
+        later = list(rows.filter(timestamp_created__gt=end).order_by('timestamp_created','pk')[:scroll.PAGE_SIZE+1])
+        batch.extend(later[:scroll.PAGE_SIZE])
+        before = rows.filter(timestamp_created__lt=start).exists()
+        after = len(later) > scroll.PAGE_SIZE
+        sync = dict(drop=list(known.keys() - revisions.keys()), more=len(diff) > scroll.PAGE_SIZE)
+        # New curation never rewrites the source turn's modification time.
+        pins = [dict(id=k, topicEligible=True) for k in revisions]
+        from .scroll_tags import decorate as tags_for
+        tags_for(pins)
+        sync['tags'] = {p['id']:p['tags'] for p in pins if p.get('tags')}
+    else:
+        batch, before, after = scroll.window(rows, params, timestamp='timestamp_created', additional=additional)
     choices = {}
 
     def identify(native, host, client, context):
@@ -230,7 +258,9 @@ def _feed(params, user_id=None, *, personal_admin=False):
     if matching is not None:
         activity = matching.order_by().values_list(*identity).annotate(latest=Max('timestamp_created'))
     else:
-        activity = newest.values_list(*identity, 'timestamp_created')[:240]
+        start, end = scroll_topics.timeline_bounds(params)
+        activity = newest.filter(timestamp_created__gte=start, timestamp_created__lt=end).order_by(
+            ).values_list(*identity).annotate(latest=Max('timestamp_created'))
     for native, host, client, context, stamp in activity:
         info = choices[identify(native, host, client, context)]
         info['latest'] = max(stamp, info.get('latest', 0))
@@ -268,7 +298,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
         text = row.content
         if row.context_id == scroll_topics.CURRENT_DIALOG_CONTEXT:
             text = dialog_text(data.get('role'), text)
-        turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid, **details,
+        turns.append(dict(id=row.pk, time=row.timestamp_created, modified=row.timestamp_modified, session=sid, **details,
                           ai_peer=ai_peer,
                           scroll_links=data.get('scroll_links') or {},
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
@@ -276,7 +306,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
                           href=reverse('entry_detail', args=[ref])))
     # Keep TeamComms reachable even when the recent window is all personal dialog.
     extra = set(choices).union(streams, [TEAMCOMMS]) if matching is None else set()
-    # Busy streams can fill the entire 240-turn sample. All live destinations
+    # All live destinations
     # belong in the overview, even before their first prompt. Only an actual
     # turn supplies an age. A topic still shows just its participants.
     live = set()
@@ -306,7 +336,11 @@ def _feed(params, user_id=None, *, personal_admin=False):
     result = dict(turns=scroll.render_turns(turns, params), sessions=choices, sessionChoices=session_choices,
                   before=before, after=after)
     if personal_admin:
+        if sync is not None:
+            result['sync'] = sync
         result['promptTargets'] = targets
+        if user_id is not None:
+            result['queuedPrompts'] = scroll_prompts.queued(user_id)
         if params.get('receipt') and user_id is not None:
             result['promptReceipt'] = scroll_prompts.lookup(params['receipt'], user_id)
         from .scroll_tags import decorate
@@ -318,7 +352,7 @@ def _feed(params, user_id=None, *, personal_admin=False):
             result['total'] = next((t['count'] for t in tag_counts if t['tag'] == tag), 0)
         elif subject and not q:
             result['total'] = result['topics']['stats']['count']
-        elif not params.get('before') and not params.get('after'):
+        elif not params.get('before') and not params.get('after') and sync is None:
             # Count bounded views once at entry, never scan all history on a poll.
             if not before and not after:
                 result['total'] = len(turns)
@@ -332,9 +366,11 @@ def _feed(params, user_id=None, *, personal_admin=False):
 
 @login_required
 @never_cache
-@require_safe
+@require_http_methods(["GET", "POST"])
+@csrf_protect
 def feed(request):
     try:
-        return JsonResponse(_feed(request.GET, request.user.pk, personal_admin=request.user.is_superuser))
-    except ValueError:
+        params = request.POST if request.method == 'POST' else request.GET
+        return JsonResponse(_feed(params, request.user.pk, personal_admin=request.user.is_superuser))
+    except (ValueError, TypeError, KeyError):
         return JsonResponse({'error': 'Invalid selection or turn unavailable'}, status=400)

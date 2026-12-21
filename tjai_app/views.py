@@ -5510,7 +5510,7 @@ def api_dialog_daily_counts(request):
 
 @csrf_exempt
 @require_http_methods(["GET", "POST"])
-def api_dialog(request):
+def api_dialog(request, recorder=False):
     """Record and retrieve AI assistant dialog turns.
 
     GET: Return recent dialog entries (query param: turns, default 20).
@@ -5531,6 +5531,8 @@ def api_dialog(request):
     if token != api_key:
         return JsonResponse({"error": "Invalid API key"}, status=403)
 
+    if recorder and request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
     if request.method == "GET":
         turns = int(request.GET.get("turns", 20))
         hostname = request.GET.get("hostname", "").strip()
@@ -5571,6 +5573,9 @@ def api_dialog(request):
     except json.JSONDecodeError:
         return JsonResponse({"error": "Invalid JSON"}, status=400)
 
+    if recorder:
+        from .scroll_health import report
+        return report(data)
     from .dialog import DialogValidationError, record_dialog
     try:
         return JsonResponse(record_dialog(data))

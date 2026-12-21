@@ -93,8 +93,8 @@ def save(request):
         draft = body.get('teamDraft') is True
         if draft and (body.get('id') or not body.get('origin')):
             raise ValueError
-        if not draft and (not isinstance(content, str) or not content.strip() or len(content) > 40000 or '\x00' in content):
-            return JsonResponse({'error': 'Enter between 1 and 40,000 characters.'}, status=400)
+        if not draft and (not isinstance(content, str) or not content.strip() or '\x00' in content):
+            return JsonResponse({'error': 'Enter a board item.'}, status=400)
         now = time.time()
         if body.get('id'):
             row = mine(request).select_for_update().filter(pk=str(uuid.UUID(body['id']))).first()

@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.urls import path
 
-from tjai_app import views, poke_views, scroll, scroll_boards, scroll_seen, scroll_topics, scroll_prompts
+from tjai_app import scroll_health, views, poke_views, scroll, scroll_boards, scroll_seen, scroll_topics, scroll_prompts
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -27,6 +27,8 @@ urlpatterns = [
     path("api/add-capture", views.api_add_capture, name="api_add_capture"),
     path("api/capture/<uuid:entry_id>/delete", views.api_capture_delete, name="api_capture_delete"),
     path("api/capture/<uuid:entry_id>/file/<str:filename>/delete", views.api_capture_file_delete, name="api_capture_file_delete"),
+    path("api/dialog/recorder", views.api_dialog, {'recorder':True}, name="dialog_recorder"),
+    path("scroll/health", scroll_health.health, name="scroll_health"),
     path("api/dialog", views.api_dialog, name="api_dialog"),
     path("api/dialog/daily-counts", views.api_dialog_daily_counts, name="api_dialog_daily_counts"),
     path("api/kozy-chat", views.api_kozy_chat, name="api_kozy_chat"),
