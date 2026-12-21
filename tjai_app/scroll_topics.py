@@ -1,7 +1,6 @@
 """Topic index for the operator's personal dialog. No writes to entries or TeamComms."""
 from collections import defaultdict
 import json
-import re
 import time
 
 from django.contrib.auth.decorators import login_required
@@ -13,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from teamcomms.ui import topics
 from teamcomms.ui.scroll import time_bounds
+from .dialog import dialog_text
 from .dialog_context import CURRENT_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution
 from .models import DialogAssociation as Association, DialogTopic as Topic, SysConfig
@@ -118,9 +118,7 @@ def participants(topic, params):
     continuation = [pk for turns in pending.values() for pk in turns]
     if continuation:
         excluded = topic.links.filter(accepted=False, turn__in=continuation).values_list('turn', flat=True)
-        reports = rows.filter(pk__in=continuation, data__role='assistant',
-            content__regex=r'^\s*::browser-complete\{[^\n]*\}\s*$').values_list('pk', flat=True)
-        confirmed.update(set(continuation).difference(excluded, reports))
+        confirmed.update(set(continuation).difference(excluded))
     return rows.filter(pk__in=confirmed)
 
 
@@ -348,7 +346,7 @@ def observe(days, seed, dry_run, incremental=False):
         if role == 'peer':
             boundaries[host, session] += 1
             continue
-        text = re.sub(r'^\s*::browser-complete\{[^\n]*\}\s*', '', text)
+        text = dialog_text(role, text)
         if phase == 'commentary' or not text.strip():
             continue
         stream = (host, session or pk, boundaries[host, session])

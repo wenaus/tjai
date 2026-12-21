@@ -17,6 +17,15 @@ from .models import Context, Entry, SysConfig, Tag
 MEMORY_JOB_PREFIX = '## Memory Writing Agent'
 HARNESS_PREFIXES = ('<task-notification>', MEMORY_JOB_PREFIX)
 
+# Scroll and topic curation share this prefix (PostgreSQL and Python).
+# A quoted title may itself contain a closing brace.
+BROWSER_REPORTS = r'^\s*(?:::browser-complete\{(?:[^"}\n]|"(?:[^"\\\n]|\\.)*")*\}\s*)+'
+
+
+def dialog_text(role, text):
+    """Keep the recorded transcript intact and display just the reply."""
+    return re.sub(BROWSER_REPORTS, '', text) if role == 'assistant' else text
+
 
 def is_research_agent_turn(data):
     """The research agent's Claude runs in the server's own tree; no other session does."""

@@ -1,11 +1,11 @@
 """Named, deliberately bounded reading intervals in private dialog."""
-import re
 from collections import defaultdict
 
 from django.db import transaction
 from django.db.models import Q
 
 from teamcomms.ui import topics
+from .dialog import dialog_text
 from .dialog_artifacts import prompt, resolve
 from .models import DialogAssociation, DialogInterval
 from .scroll_topics import lock, sources
@@ -41,7 +41,7 @@ def curate(title, names, first, last=None, session_id=None, create_topics=False)
     for row in candidates:
         if any(row.data.get(k) != start.data.get(k) for k in ('hostname', 'client')):
             continue
-        body = re.sub(r'^\s*::browser-complete\{[^\n]*\}\s*', '', row.content)
+        body = dialog_text(row.data.get('role'), row.content)
         # An interleaved conversation can consist entirely of questions and
         # commentary. Let Scroll's Distilled view fold routine progress.
         if body.strip():

@@ -52,6 +52,30 @@ class TopicTest(TestCase):
         with self.assertRaisesRegex(ValueError, 'peer message'):
             register([item], session.pk)
 
+    def test_browser_reports(self):
+        from .dialog_intervals import curate
+        feed = reverse('scroll_feed')
+        report = '::browser-complete{title="Checked {example}"}'
+        Entry.objects.filter(pk=self.ids[35]).update(content=report)
+        Entry.objects.filter(pk=self.ids[37]).update(content=report + '\nActual reply')
+        Entry.objects.filter(pk=self.ids[38]).update(content=report)  # User quoting the directive.
+        Entry.objects.filter(pk=self.ids[39]).update(content='  ' + report + '\n' + report)
+        query = dict(session='left', hours=24)
+        data = self.client.get(feed, query).json()
+        self.assertEqual(data['sessions']['left']['latest'], Entry.objects.get(pk=self.ids[38]).timestamp_created)
+        self.assertEqual(len(data['turns']), 38)
+        self.assertEqual(data['turns'][-1]['text'], report)
+        self.assertEqual(data['turns'][-2]['text'], 'Actual reply')
+        self.assertNotIn('browser-complete', data['turns'][-2]['html'])
+        poll = self.client.get(feed, dict(query, after=self.ids[38])).json()
+        self.assertEqual(poll['turns'], [])
+        key = change(dict(action='create', name='Measurements'))
+        curate('Receiver setup', [key], self.ids[32], self.ids[36])
+        topic = self.client.get(feed, dict(query, topic=key)).json()
+        self.assertEqual([t['id'] for t in topic['turns']], self.ids[32:35] + self.ids[36:39])
+        self.assertEqual(topic['turns'][-2]['text'], 'Actual reply')
+        self.assertEqual(Entry.objects.get(pk=self.ids[35]).content, report)
+
     def test_background_session_refresh(self):
         feed = reverse('scroll_feed')
         self.assertIn('right', self.client.get(feed).json()['sessionChoices'])

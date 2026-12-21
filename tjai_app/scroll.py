@@ -18,7 +18,7 @@ from .scroll_boards import BOARDS, TC_URL, board_filter, board_links, board_turn
 from .scroll_seen import highlight
 from .comms_dialog import client_spellings
 from .comms_models import LLMSession
-from .dialog import MEMORY_JOB_PREFIX
+from .dialog import BROWSER_REPORTS, MEMORY_JOB_PREFIX, dialog_text
 from .dialog_context import TEAMCOMMS_DIALOG_CONTEXT
 from .dialog_people import dialog_attribution, dialog_population, sync_state
 from .models import Entry
@@ -95,8 +95,11 @@ def _recent_people(newest, local):
 
 
 def dialog_rows():
+    # Exclude report-only turns before paging, counting or calculating recency.
     return dialog_population(Entry.objects.filter(deleted_at__isnull=True)).filter(
-        Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking'))
+        Q(data__content_type__isnull=True) | ~Q(data__content_type='thinking')).exclude(
+        context_id=scroll_topics.CURRENT_DIALOG_CONTEXT, data__role='assistant',
+        content__regex=BROWSER_REPORTS + '$')
 
 
 def _memory_jobs():
@@ -229,11 +232,14 @@ def _feed(params, user_id=None, *, personal_admin=False):
                            source=who['source'])
         if personal_admin and row.context_id == scroll_topics.CURRENT_DIALOG_CONTEXT:
             details['topicEligible'] = data.get('role') in ('user', 'assistant') and sid not in agents
+        text = row.content
+        if row.context_id == scroll_topics.CURRENT_DIALOG_CONTEXT:
+            text = dialog_text(data.get('role'), text)
         turns.append(dict(id=row.pk, time=row.timestamp_created, session=sid, **details,
                           ai_peer=ai_peer,
                           scroll_links=data.get('scroll_links') or {},
                           role=data.get('role'), phase=data.get('phase'), client=data.get('client'),
-                          speaker=speaker, text=row.content,
+                          speaker=speaker, text=text,
                           href=reverse('entry_detail', args=[ref])))
     # Keep TeamComms reachable even when the recent window is all personal dialog.
     extra = set(choices).union(streams, [TEAMCOMMS]) if participants is None else set()
