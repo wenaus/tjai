@@ -386,7 +386,7 @@ def acknowledge_message(session_id, message_id):
             "state": row.state, "acknowledged_at": row.acknowledged_at.isoformat()}
 
 
-async def wait_messages(session_id, wait_seconds=25, limit=50):
+async def wait_messages(session_id, wait_seconds=10, limit=50):
     """Finite async wait for new pending deliveries; no model or web-worker polling."""
     import psycopg
     from psycopg import sql
@@ -394,6 +394,9 @@ async def wait_messages(session_id, wait_seconds=25, limit=50):
     session_id = _uuid(session_id)
     if not isinstance(wait_seconds, (int, float)) or not 0 <= wait_seconds <= 25:
         raise ValueError("wait_seconds must be between 0 and 25")
+    # Returning to the receiver refreshes its native session state. Existing
+    # receivers still ask for 25s. Bound their wait without a client restart.
+    wait_seconds = min(wait_seconds, 10)
     _page(limit, 0)
     database = settings.DATABASES["default"]
     params = {p: database.get(k) for p, k in [("dbname", "NAME"), ("user", "USER"),

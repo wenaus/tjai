@@ -129,7 +129,7 @@ latest user input). It posts user inputs, injected `[TJAI peer ...]` messages
 | `get_messages` | Read inbox or sent messages and delivery states. Default `pending_only` means not model-acknowledged. Reads do not acknowledge. |
 | `acknowledge_message` | A model records consideration of a message. No reply turn is sent. |
 | `register_session`, `heartbeat_session` | Receiver lifecycle; registration ID is stable for client, host and native session ID. The heartbeat carries the live name and model (Claude's model from the transcript, so a `/model` switch shows in the directory). |
-| `wait_messages` | Receiver waits up to 25 seconds for new pending deliveries, without invoking a model. |
+| `wait_messages` | Receiver waits up to 10 seconds for new pending deliveries, without invoking a model. |
 | `record_delivery` | Receiver reserves a dispatch and reports its observed transport result. |
 
 Registrations expire from online discovery after 90 seconds without a heartbeat.
@@ -284,7 +284,7 @@ recent destination IDs and uses dialog activity for the remaining choices.
 Reload keeps the exact destination in that tab, even with an empty draft.
 The line below the composer displays the last reported session state
 (green Working, amber Idle) separately from delivery. The feed normally
-refreshes every five seconds. Receivers can wait 25 seconds between
+refreshes every five seconds. Receivers can wait 10 seconds between
 reports. Deferred clients without activity reporting show State unknown.
 Return inserts a line break. Shift-Return or Send submits.
 Drafts stay in session storage for that tab

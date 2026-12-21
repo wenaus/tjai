@@ -189,7 +189,7 @@ async def run(args):
                     state = await target_state(args)
                     await call("heartbeat_session", session_id=registration["id"], state=state,
                                name=args.name, model=args.model, cwd=args.cwd)
-                    messages = await call("wait_messages", session_id=registration["id"], wait_seconds=25, limit=20)
+                    messages = await call("wait_messages", session_id=registration["id"], wait_seconds=10, limit=20)
                     for message in messages:
                         if stop.is_set():
                             break

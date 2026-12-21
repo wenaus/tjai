@@ -233,8 +233,8 @@ async def record_delivery(session_id: str, message_id: str, state: str, detail: 
 
 
 @mcp.tool()
-async def wait_messages(session_id: str, wait_seconds: float = 25, limit: int = 50) -> str:
-    """Background adapter receive: wait up to 25 seconds for pending deliveries.
+async def wait_messages(session_id: str, wait_seconds: float = 10, limit: int = 50) -> str:
+    """Background adapter receive: wait up to 10 seconds for pending deliveries.
 
     This finite JSON request waits asynchronously on PostgreSQL notifications;
     models should not poll it. Previously handed messages remain in get_messages
