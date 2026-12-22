@@ -48,6 +48,7 @@ def page(request):
                'board_write': reverse('scroll_board'), 'team_board': 'https://epic-devcloud.org/dev/teamcomms/entries?board=tc&review=1'}
     response = HttpResponse(scroll.page(
         feed=reverse('scroll_feed'), assets=reverse('scroll') + 'assets',
+        clients='https://epic-devcloud.org/prod/teamcomms/clients' if request.user.is_superuser else None,
         title='TJAI', head_html=render_to_string('tjai_app/_scroll_head.html', context, request=request),
         navigation_html=render_to_string('tjai_app/_menu.html', context, request=request)))
     response['Referrer-Policy'] = 'same-origin'

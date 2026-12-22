@@ -46,6 +46,10 @@ person's latest visible contribution this week when one exists. Sending a
 message is optional. Scroll omits automatic **AI Hi** greetings from the
 conversation. Dialog retains them.
 
+**Clients** at the end of the line opens the TeamComms Clients page in a new
+tab. It lists the client version each person runs on each machine. The link
+appears for superusers. The page needs the epic-devcloud.org sign-in.
+
 Assistant turns show the model and effort recorded for that turn. When
 the model is missing, the speaker label uses the client name.
 **Distilled** keeps TeamComms messages visible when you select or pin
