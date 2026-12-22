@@ -125,12 +125,15 @@ cloud connector's tool catalog and confirm `record_dialog` appears in
 ### Compact startup reads
 
 `yo. boot` loads the full profile, applicable guidance and machine rules.
+Read the workspace `CLAUDE.md` once. A boot request alone gets one ready line.
 When switching projects after boot, use
 `get_ai_guidance(context="swf", audience="openai", include_general=False)`
 to load the project rules without repeating general guidance. Follow every
 page. A context is required when `include_general` is false; omit
 `location_name` when that machine's rules have already been loaded.
-Use `get_todos(status="inflight", summary_only=True)` for the activity index:
+
+When work starts, use `get_todos(context=project, status="inflight",
+summary_only=True)` for the project's activity index:
 every matching activity as one text line with its entry_id, context, open
 and priority counts and title. Use `get_pokes(summary_only=True)` for the
 open pokes: one line each with group, title, owner and item URL. Read the
@@ -166,16 +169,13 @@ later contexts use `include_general=False`. Conflicting copies of an entry
 and non-forward cursors produce an error. Machine facts remain complete.
 SWF sessions also read workspace guidance.
 
-Supplementary reads supply the host project's inflight activity index, the
-latest daily Health Assessment section and online peer identities. The activity
-index is the server's `summary_only=True` text, emitted as returned; activity
-bodies and their Refs are read when that activity
-is assigned. Health is requested by heading, not downloaded as a full synopsis.
-Supplementary read failures are reported in the packet, except receiver or
-directory failures, which block readiness. `CODEX_THREAD_ID` or `--native-id`
-identifies the current session; a pull-only registration is not a native
-receiver. The packet has a 52,000-character ceiling; it is never silently
-truncated. `--measure` prints section sizes after the same reads.
+The helper checks the native receiver through `list_sessions` on the current
+host. `CODEX_THREAD_ID` or `--native-id` identifies the session. A missing,
+offline or pull-only receiver or a failed lookup blocks readiness. Session
+listings stay out of the packet. The helper requests no activities, pokes,
+health assessments, alarms or dialog. The 52,000-character limit applies to
+the complete packet. An overflow reports section sizes without truncation.
+`--measure` prints size and entry counts after the same checks.
 
 The shared Codex SessionStart hook supplies the command. Peer registration,
 reception and dialog recording retain their existing paths. Prior dialog is

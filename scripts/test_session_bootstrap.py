@@ -46,47 +46,36 @@ rejects(lambda: boot.guidance(("swf", "tjai"), "swf-testbed", lambda _, argument
     "complete": True}), "Guidance changed")
 
 
-def activities(tool, arguments):
-    assert tool == "get_todos" and arguments["context"] == "swf"
-    assert arguments["summary_only"] is True and arguments["status"] == "inflight"
-    return ("1 inflight todos, those with !!! items first, then most recently changed. "
-            "Each line: entry_id (context; open items; !!! items): title\n"
-            "- swf-example (swf; 1 open): Activity title")
-
-
-index = boot.activity_index("swf", activities)
-assert "Activity title" in index and "swf-example" in index and "History" not in index
-assert "1 open)" in index and "done" not in index
-
-
-def health(tool, arguments):
-    assert tool == "get_entry_by_entry_id"
-    assert arguments["heading"] == "Health Assessment" and arguments["level"] == 2
-    return {"modified": "2026-09-28", "content": "## Health Assessment\nFull assessment."}
-
-
-assert "Full assessment." in boot.health_assessment(health)
-
-
-def oversized(tool, arguments):
-    if tool == "get_profile":
-        return {"entries": [{"entry_id": "profile", "content": "X" * boot.MAX_OUTPUT_CHARS}],
-                "complete": True}
-    if tool == "get_ai_guidance":
-        return {"entries": [], "complete": True}
-    if tool in ("get_todos", "list_sessions"):
-        return []
-    return {"modified": "2026-09-28", "content": "## Health Assessment\nHealthy."}
-
-
-rejects(lambda: boot.build("test-host", ("tjai",), oversized), "No content was truncated")
-
 own = {"id": "self", "native_id": "native-self", "host": "test-host", "client": "codex",
        "online": True, "delivery": "codex_app_server", "name": "test-1", "state": "active"}
-assert "Self: test-1" in boot.peer_index(lambda *_: [own], native_id="native-self", location="test-host")
-for peers in ([], [{**own, "online": False}], [{**own, "delivery": "pull"}]):
-    rejects(lambda: boot.peer_index(lambda *_: peers, native_id="native-self", location="test-host"),
-            "no online native TJAI receiver")
-rejects(lambda: boot.build("test-host", ("tjai",), oversized, native_id="native-self"),
-        "TJAI readiness check failed")
-print("Bootstrap completeness, deduplication, activity scope, budget and receiver readiness checks passed.")
+
+
+def packet(peers, content="Profile text"):
+    calls = []
+
+    def read(tool, arguments):
+        calls.append(tool)
+        if tool == "list_sessions":
+            assert arguments["host"] == own["host"] and not arguments["include_offline"]
+            return peers
+        assert tool in ("get_profile", "get_ai_guidance"), tool
+        return {"entries": [{"entry_id": tool, "content": content if tool == "get_profile"
+                             else "Guidance text"}], "complete": True}
+
+    output, metrics = boot.build(own["host"], ("tjai",), read, native_id=own["native_id"])
+    assert calls == ["get_profile", "get_ai_guidance", "list_sessions"]
+    assert len(output) == metrics["characters"]
+    return output
+
+
+output = packet([own, {**own, "native_id": "other", "name": "peer-name"}])
+assert output.count("Profile text") == output.count("Guidance text") == 1
+assert "peer-name" not in output and "AI Hi" not in output
+assert "one ready line" in output
+rejects(lambda: packet([own], "X" * boot.MAX_OUTPUT_CHARS), "No content was truncated")
+for field, value in (("host", "elsewhere"), ("client", "claude"), ("native_id", "other"),
+                     ("online", False), ("delivery", "pull")):
+    rejects(lambda: packet([{**own, field: value}]), "no online native TJAI receiver")
+rejects(lambda: packet([]), "no online native TJAI receiver")
+rejects(lambda: packet({}), "expected a session list")
+print("Compact bootstrap scope, pagination, deduplication, budget and receiver checks passed.")

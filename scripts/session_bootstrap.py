@@ -1,14 +1,11 @@
 #!/usr/bin/env python3
-"""Read the complete session guidance and a scoped work index through TJAI MCP."""
+"""Load the complete profile and guidance through TJAI MCP and verify the Codex receiver."""
 import argparse
 import json
 import os
 import socket
 import sys
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import mcp_call
 
@@ -29,7 +26,7 @@ def call(tool, arguments):
     try:
         result = json.loads(text)
     except json.JSONDecodeError:
-        return text  # a text result, such as the activity index; each reader checks its type
+        return text  # Each reader validates its result type.
     if isinstance(result, dict) and "error" in result:
         raise RuntimeError(f"{tool}: {result['error']}")
     return result
@@ -70,63 +67,26 @@ def guidance(contexts, location, read=call):
     return list(entries.values())
 
 
-def activity_index(context, read=call):
-    arguments = {"status": "inflight", "summary_only": True}
-    if context:
-        arguments["context"] = context
-    index = read("get_todos", arguments)
-    if not isinstance(index, str):
-        raise RuntimeError("get_todos: expected the activity index text")
-    return index
-
-
-def health_assessment(read=call):
-    today = datetime.now(ZoneInfo("America/New_York")).date()
-    errors = []
-    for day in (today, today - timedelta(days=1)):
-        slug = f"daily-{day.isoformat()}"
-        try:
-            entry = read("get_entry_by_entry_id", {
-                "entry_id": slug, "heading": "Health Assessment", "level": 2,
-            })
-        except RuntimeError as exc:
-            errors.append(str(exc))
-            continue
-        assessment = entry.get("content", "").strip()
-        if assessment:
-            return f"Report: {slug}; recorded {entry['modified']}\n\n{assessment}"
-        errors.append(f"{slug}: no Health Assessment section")
-    raise RuntimeError("Health assessment unavailable: " + "; ".join(errors))
-
-
-def peer_index(read=call, *, native_id=None, location=None):
-    peers = []
+def check_receiver(read, *, native_id, location):
+    """Verify this session's native receiver without adding a directory to the prompt."""
+    if not native_id:
+        raise RuntimeError("Missing Codex native session ID")
     for offset in range(0, 1000, 100):
-        page = read("list_sessions", {"include_offline": False, "limit": 100, "offset": offset})
-        if not isinstance(page, list):
+        page = read("list_sessions", {"host": location, "include_offline": False,
+                                      "limit": 100, "offset": offset})
+        if not isinstance(page, list) or not all(isinstance(row, dict) for row in page):
             raise RuntimeError("list_sessions: expected a session list")
-        peers.extend(page)
+        for row in page:
+            if (row.get("native_id") == native_id and row.get("host") == location
+                    and row.get("client") == "codex" and row.get("online")
+                    and row.get("delivery") in {"codex_app_server", "codex_queue"}):
+                return
         if len(page) < 100:
             break
     else:
-        raise RuntimeError("Online peer directory exceeds bootstrap budget; no entries were truncated")
-    own = None
-    if native_id:
-        own = next((peer for peer in peers if peer.get("native_id") == native_id
-                    and peer.get("host") == location and peer.get("client") == "codex"), None)
-        if not own or not own.get("online") or own.get("delivery") not in {
-            "codex_app_server", "codex_queue",
-        }:
-            raise RuntimeError("This Codex session has no online native TJAI receiver. "
-                               "Inspect ~/.tjai/comms and recover its bridge/supervisor; "
-                               "do not report boot ready")
-    rows = "\n".join(
-        f"- {peer['id']}: {peer['name']} on {peer['host']} ({peer['client']}; {peer['state']})"
-        for peer in peers if peer is not own
-    ) or "No other online peers."
-    if own:
-        rows = f"Self: {own['name']} ({own['id']}); online native receiver: {own['delivery']}.\n\n" + rows
-    return rows
+        raise RuntimeError("Receiver lookup exceeded 1,000 sessions on this host")
+    raise RuntimeError("This Codex session has no online native TJAI receiver. "
+                       "Inspect ~/.tjai/comms and recover its bridge/supervisor before reporting ready.")
 
 
 def render_entries(title, entries):
@@ -138,7 +98,7 @@ def render_entries(title, entries):
     return "\n\n".join(parts)
 
 
-def build(location, contexts, read=call, *, native_id=None):
+def build(location, contexts, read=call, *, native_id):
     # Profile is acquired first. Every required guidance page follows.
     profile = list(pages("get_profile", {"location_name": location} if location else {}, read))
     rules = guidance(contexts, location, read)
@@ -149,42 +109,18 @@ def build(location, contexts, read=call, *, native_id=None):
         if not path.is_file():
             raise RuntimeError(f"SWF workspace guidance missing: {path}")
         parts.append(f"## SWF workspace guidance\n\n{path.read_text()}")
-    work_context = contexts[0]
-    reads = [(f"Inflight index ({work_context or 'general'})", lambda: activity_index(work_context, read)),
-             ("Latest daily health assessment", lambda: health_assessment(read)),
-             ("TJAI receiver and online peers", lambda: peer_index(read, native_id=native_id, location=location))]
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        futures = [(title, executor.submit(fetch)) for title, fetch in reads]
-        for title, future in futures:
-            try:
-                content = future.result()
-            except (RuntimeError, OSError, SystemExit) as exc:
-                if title == "TJAI receiver and online peers":
-                    raise RuntimeError(f"TJAI readiness check failed: {exc}") from exc
-                content = f"Unavailable: {exc}. Report this gap; fetch it when needed."
-            parts.append(f"## {title}\n\n{content}")
-    parts.append(
-        "## Working protocol\n\n"
-        "The profile and guidance above are complete, with shared entries emitted once. "
-        "Do not reload them for this boot. The inflight index selects metadata only; "
-        "get_entry_by_entry_id reads the assigned activity in full, then read its Refs. "
-        "For work in another context, first retrieve that context's activity index. "
-        "Read the relevant repo README, CLAUDE.md and task documents before implementation. "
-        "On swf-testbed, the PCS/epicprod doc set named in guidance is read when that work begins. "
-        "Use the peer index for the once-per-session AI Hi, excluding this session and background jobs. "
-        "Use MCP for ongoing TJAI work. Discover only needed tool names/signatures; never print ALL_TOOLS "
-        "or a complete catalog. Decode one MCP result representation. "
-        "For continuity, fetch the relevant host/session dialog or activity, keeping full content "
-        "for selected records. Boot alone does not resume an activity. "
-        "Finish with a brief ready message and any concrete health warnings."
-    )
+    check_receiver(read, native_id=native_id, location=location)
+    parts.append("## Compact boot\n\n"
+                 "For yo. boot alone, read the workspace CLAUDE.md once if not already supplied, "
+                 "reply with one ready line and stop. Defer inflight, Poke, health, alarms and prior dialog until needed. No greetings.")
     output = "\n\n".join(parts) + "\n"
+    sizes = {part.splitlines()[0]: len(part) for part in parts}
     if len(output) > MAX_OUTPUT_CHARS:
         raise RuntimeError(f"Bootstrap is {len(output):,} characters, above the {MAX_OUTPUT_CHARS:,} "
-                           "budget. No content was truncated; inspect the oversized section.")
+                           f"budget. No content was truncated. Section sizes: {sizes}")
     return output, {"characters": len(output), "words": len(output.split()),
                     "profile_entries": len(profile), "guidance_entries": len(rules),
-                    "section_characters": {part.splitlines()[0]: len(part) for part in parts}}
+                    "section_characters": sizes}
 
 
 def main():

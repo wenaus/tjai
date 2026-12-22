@@ -163,9 +163,10 @@ At a fresh start load get_profile with location_name, then get_ai_guidance for t
 project, location_name and provider audience; after /clear load only get_ai_guidance for the task's project
 and what the task needs. Follow next_offset until complete=true.
 Check every result for an error. List reads return JSON text; parse it once.
-For boot use get_todos(status="inflight", summary_only=True) and get_pokes(summary_only=True);
-read only the assigned activity, and any poke acted on, in full. Daily health: get_entry_by_entry_id("daily-YYYY-MM-DD",
-heading="Health Assessment", level=2). Fetch dialog only when relevant to the task.
+Read the workspace CLAUDE.md once where available. For boot alone give one ready
+line and stop. When work starts, use get_todos(context=project, status="inflight",
+summary_only=True) and read the assigned activity and its Refs. Fetch pokes,
+health and dialog as needed.
 Nontrivial entries require data.entry_id with a readable kebab-case slug; use it
 in links. Read logs through get_logs. Prefer surgical edits; deletion requires
 operator approval. List reads use limit/offset pagination where supported;
