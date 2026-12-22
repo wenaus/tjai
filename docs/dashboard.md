@@ -74,7 +74,9 @@ Search uses the dialog full-text index across the selected sessions.
 **Any** includes TeamComms and all personal sessions. The default window
 is 24 hours. Set days to **0** to search the entire history. **Go here**
 shows surrounding turns. **Entry** opens the TJAI record and
-**copy_link** copies its URL. For a paragraph the record is the first turn
+**copy_link** copies its URL. **To clipboard** at the top of the ☰ menu
+copies the same full Markdown as **copy_text**. New turns continue to
+arrive while text is selected. For a paragraph the record is the first turn
 unless a direct link selected another. **copy_text** copies the original
 Markdown of the turn or joined messages. **copy_scrollpoint** copies a link
 into the conversation in Scroll. **Copy all** copies the loaded dialog
