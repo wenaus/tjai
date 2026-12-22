@@ -82,7 +82,8 @@ Search uses the dialog full-text index across the selected sessions.
 is 24 hours. Set days to **0** to search the entire history. **Go here**
 shows surrounding turns. **Entry** opens the TJAI record and
 **copy_link** copies its URL. **To clipboard** at the top of the ☰ menu
-copies the same full Markdown as **copy_text**. New turns continue to
+adds the speaker, session, date, time and any labels above the full
+Markdown. **copy_text** and copies to boards keep the text alone. New turns continue to
 arrive while text is selected. For a paragraph the record is the first turn
 unless a direct link selected another. **copy_text** copies the original
 Markdown of the turn or joined messages. **copy_scrollpoint** copies a link
