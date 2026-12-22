@@ -21,6 +21,13 @@ The view redirects `?status=archive` to `?view=archive` so a status filter for a
 
 ## Scroll
 
+Develop the shared browser directly on `teamcomms-ai/main`. Pin its pushed
+commit in `requirements/base.txt` on `tjai/master`. The
+[deployment procedure](https://github.com/wenaus/teamcomms-ai/blob/main/docs/scroll-deployment.md)
+covers both sites. TJAI currently opens the development TeamComms site for
+Whiteboard publication review and message composition. Its importer and
+Clients link use production.
+
 **Scroll** beside **Dialog** opens a separate live view at `/scroll/`. Select
 one session name to follow its conversation across restarts. Double-click a
 session to pin it alongside the next selection. Click a pinned session to
