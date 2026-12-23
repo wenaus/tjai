@@ -71,6 +71,10 @@
         .tag-filter a:hover { text-decoration: underline; }
         .tag-filter a.active { background: #9ccc65; color: #1a1a1a; border-radius: 3px; padding: 0 6px; }
         .tag-filter .days { font-size: 11px; opacity: 0.7; }
+        .entry-tags { margin-left: 1cm; }
+        .diary-header .entry-tags { margin-left: calc(1cm - 8px); }  /* the header's own gap is 8px */
+        .entry-tags a, .diary-header .entry-tags a { color: #9ccc65; text-decoration: none; font-size: 13px; font-weight: normal; margin-right: 10px; }
+        .entry-tags a:hover { text-decoration: underline; }
         .tagged-day { margin-bottom: 14px; }
         .tagged-day > a { color: #90caf9; text-decoration: none; font-size: 14px; font-weight: bold; }
         .tagged-day > a:hover { text-decoration: underline; }
@@ -90,7 +94,7 @@
         {% if active_tag %}
         {% for day in tagged_days %}
         <div class="tagged-day">
-            <a href="/tjai/entry/?entry_id={{ day.entry_id|urlencode }}&amp;edit=1">{{ day.title }}</a>
+            <a href="/tjai/entry/?entry_id={{ day.entry_id|urlencode }}&amp;edit=1">{{ day.title }}</a>{% if day.tags %}<span class="entry-tags">{% for t in day.tags %}<a href="{% url 'diary_page' %}?tag={{ t|urlencode }}">:{{ t }}</a>{% endfor %}</span>{% endif %}
             {% for passage in day.passages %}<div class="diary-body">{{ passage|safe }}</div>
             {% endfor %}
         </div>
@@ -230,6 +234,7 @@
             html += `<div class="diary-header${collapsed ? ' collapsed' : ''}" onclick="toggleItem('${escHtml(key)}')">`;
             html += `<span class="toggle">${collapsed ? '\u25B6' : '\u25BC'}</span>`;
             html += `<a href="${url}" onclick="event.stopPropagation()">${escHtml(e.first_line)}</a>`;
+            if (e.tags && e.tags.length) html += `<span class="entry-tags">${e.tags.map(t => `<a href="/tjai/diary/?tag=${encodeURIComponent(t)}" onclick="event.stopPropagation()">:${escHtml(t)}</a>`).join('')}</span>`;
             if (workdayLink) html += `<a href="${workdayLink}" onclick="event.stopPropagation()" style="margin-left:auto;font-size:11px;color:#90caf9">Workday</a>`;
             if (synopsisLink) html += `<a href="${synopsisLink}" onclick="event.stopPropagation()" style="font-size:11px;color:#90caf9">Synopsis</a>`;
             if (ideationLink) html += `<a href="${ideationLink}" onclick="event.stopPropagation()" style="font-size:11px;color:#90caf9">Ideation</a>`;

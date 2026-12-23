@@ -34,6 +34,9 @@ rule existed. It adds tags only and can be run again.
 
 ## Tag filter
 
+Each day's header line shows the entry's tags after its date. Each links to the
+days carrying that tag.
+
 The top of the diary page lists the tags on diary entries, each with its
 number of days. `fromai`, which marks an entry's writer, is left out. A tag
 links to `/tjai/diary/?tag=<tag>`: the entries carrying it from all dates,

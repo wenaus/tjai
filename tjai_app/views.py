@@ -1842,8 +1842,9 @@ def diary_page(request):
     days = [{
         'entry_id': entry_id,
         'title': title,
+        'tags': tags,
         'passages': [_diary_html(passage) for passage in passages],
-    } for entry_id, title, passages in diary_tags.tagged(tag)] if tag else []
+    } for entry_id, title, tags, passages in diary_tags.tagged(tag)] if tag else []
     return render(request, 'tjai_app/diary.html', {
         'diary_tags': diary_tags.counts(), 'active_tag': tag, 'tagged_days': days})
 
@@ -1905,8 +1906,10 @@ def api_diary_entries(request):
         eid__gte=start_id, eid__lte=end_id,
     ).order_by('-eid')
 
+    entries = list(window_qs)
+    tags = diary_tags.by_entry(entries)
     result = {
-        'diary_entries': [render_entry(e) for e in window_qs],
+        'diary_entries': [{**render_entry(e), 'tags': tags.get(e.pk, [])} for e in entries],
         'window_start': window_start.isoformat(),
         'window_end': window_end.isoformat(),
         'has_more': base.filter(eid__lt=start_id).exists(),

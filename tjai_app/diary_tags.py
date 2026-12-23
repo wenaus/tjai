@@ -59,6 +59,17 @@ def counts():
                 .values('tag_name').annotate(days=Count('entry_id', distinct=True)).order_by('tag_name'))
 
 
+def by_entry(entries):
+    """The tags of each of these entries by its id, in name order."""
+    from .models import Tag
+    found = {}
+    for pk, name in (Tag.objects.filter(entry_id__in=[entry.pk for entry in entries])
+                     .exclude(tag_name__in=WRITER_TAGS)
+                     .order_by('tag_name').values_list('entry_id', 'tag_name').distinct()):
+        found.setdefault(pk, []).append(name)
+    return found
+
+
 def passages(text, tag):
     """The lines of a text that contain a tag, as markdown, one passage per top line.
 
@@ -97,9 +108,11 @@ def passages(text, tag):
 
 
 def tagged(tag):
-    """The entries carrying a tag, newest first, each with the passages of its body that contain it."""
+    """The entries carrying a tag, newest first, each with its tags and the passages of its body that contain it."""
     from .models import Tag
-    entries = diary_entries().filter(pk__in=Tag.objects.filter(tag_name=tag).values('entry_id')).order_by('-eid')
+    entries = list(diary_entries().filter(
+        pk__in=Tag.objects.filter(tag_name=tag).values('entry_id')).order_by('-eid'))
+    tags = by_entry(entries)
     for entry in entries:
         title, _, body = (entry.content or '').partition('\n')
-        yield entry.eid, title, passages(body, tag)
+        yield entry.eid, title, tags.get(entry.pk, []), passages(body, tag)
