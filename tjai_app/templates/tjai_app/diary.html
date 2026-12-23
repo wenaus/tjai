@@ -66,11 +66,38 @@
         .diary-body code { background: #2a2a2a; padding: 1px 4px; border-radius: 2px; }
         .diary-body pre { background: #2a2a2a; padding: 8px; border-radius: 4px; overflow-x: auto; margin-bottom: 8px; }
         .loading { color: #888; padding: 20px; }
+        .tag-filter { margin-bottom: 14px; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+        .tag-filter a { color: #9ccc65; text-decoration: none; }
+        .tag-filter a:hover { text-decoration: underline; }
+        .tag-filter a.active { background: #9ccc65; color: #1a1a1a; border-radius: 3px; padding: 0 6px; }
+        .tag-filter .days { font-size: 11px; opacity: 0.7; }
+        .tagged-day { margin-bottom: 14px; }
+        .tagged-day > a { color: #90caf9; text-decoration: none; font-size: 14px; font-weight: bold; }
+        .tagged-day > a:hover { text-decoration: underline; }
+        .tagged-day .diary-body { padding: 3px 0 0 20px; }
+        .tagged-day .diary-body p { margin-bottom: 0; }
     </style>
 </head>
 <body>
     {% with current_page="diary" %}{% include "tjai_app/_menu.html" %}{% endwith %}
     <div class="page-content">
+        {% if diary_tags %}
+        <div class="tag-filter">
+            {% for t in diary_tags %}{% if t.tag_name == active_tag %}<a class="active" href="{% url 'diary_page' %}" title="Show the whole diary">:{{ t.tag_name }} <span class="days">{{ t.days }}</span></a>{% else %}<a href="{% url 'diary_page' %}?tag={{ t.tag_name|urlencode }}" title="{{ t.days }} day{{ t.days|pluralize }}">:{{ t.tag_name }} <span class="days">{{ t.days }}</span></a>{% endif %}
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% if active_tag %}
+        {% for day in tagged_days %}
+        <div class="tagged-day">
+            <a href="/tjai/entry/?entry_id={{ day.entry_id|urlencode }}&amp;edit=1">{{ day.title }}</a>
+            {% for line in day.lines %}<div class="diary-body">{{ line|safe }}</div>
+            {% endfor %}
+        </div>
+        {% empty %}
+        <div class="loading">No diary entry has :{{ active_tag }}. <a href="{% url 'diary_page' %}" style="color:#90caf9">Whole diary</a></div>
+        {% endfor %}
+        {% else %}
         <div class="cache-status" id="offline-material-cache-status">offline cache: starting</div>
         <div class="toolbar">
             <button class="toolbar-btn" id="openAllBtn">Open All</button>
@@ -81,7 +108,9 @@
             <div id="diary-days"><div class="loading">Loading...</div></div>
             <div id="diary-sentinel"></div>
         </div>
+        {% endif %}
     </div>
+    {% if not active_tag %}
     <script src="/tjai/static/tjai/offline-cache.js"></script>
     <script>
         const STORAGE_KEY = 'tjai-diary-collapse';
@@ -324,5 +353,6 @@
         });
         loadDiary();
     </script>
+    {% endif %}
 </body>
 </html>

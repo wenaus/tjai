@@ -1,4 +1,5 @@
-"""Entry save signals: the version snapshot before a change, and an activity closed as done retired."""
+"""Entry save signals: the version snapshot before a change, the tags in a diary entry's text, and an activity closed
+as done retired."""
 import contextvars
 import time
 from contextlib import contextmanager
@@ -6,6 +7,7 @@ from contextlib import contextmanager
 from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 
+from . import diary_tags
 from .models import Entry, create_entry_version
 
 # Thread-safe context variable for changed_by attribution
@@ -69,6 +71,20 @@ def note_status_before_save(sender, instance, **kwargs):
     if instance.kind != 'todo' or not instance.pk or instance.status != 'done':
         return
     instance._status_was = Entry.objects.filter(pk=instance.pk).values_list('status', flat=True).first()
+
+
+@receiver(pre_save, sender=Entry)
+def note_diary_text_before_save(sender, instance, **kwargs):
+    """Keep a diary entry's stored text on the instance, so the save can tell which tags left it."""
+    if diary_tags.is_diary(instance):
+        instance._diary_text_was = Entry.objects.filter(pk=instance.pk).values_list('content', flat=True).first()
+
+
+@receiver(post_save, sender=Entry)
+def sync_diary_tags(sender, instance, **kwargs):
+    """A diary entry's stored tags follow the `:tag` words of its text, whoever writes it (docs/diary.md)."""
+    if diary_tags.is_diary(instance):
+        diary_tags.sync(instance, getattr(instance, '_diary_text_was', None))
 
 
 @receiver(post_save, sender=Entry)

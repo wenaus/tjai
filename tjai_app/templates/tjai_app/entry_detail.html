@@ -1033,6 +1033,7 @@
                 if (data.ok) {
                     _lastSavedContent = content;
                     if (data.timestamp_modified) _serverTimestamp = data.timestamp_modified;
+                    _applySavedTags(data.tags);
                     _stopInflightWatch();
                     if (data.merge_conflict) alert('Merge conflict: <<<<<<< yours / >>>>>>> server markers were written into the entry. Open it again and resolve them.');
                     var st = document.getElementById('saveStatus');
@@ -1291,6 +1292,21 @@
             }
         }
 
+        // A diary save answers with the entry's tags, which follow its text (docs/diary.md). Only what changed is
+        // applied to the tags field, so an unsaved edit of the field is kept.
+        var _serverTags = null;
+        function _applySavedTags(saved) {
+            if (!saved) return;
+            var field = document.getElementById('tagsField');
+            var split = function(s) { return s.split(/[,\s]+/).map(function(t) { return t.replace(/^:/, ''); }).filter(Boolean); };
+            var before = _serverTags || split(originalTags);
+            var now = split(field.value).filter(function(t) { return saved.includes(t) || !before.includes(t); });
+            saved.forEach(function(t) { if (!before.includes(t) && !now.includes(t)) now.push(t); });
+            _serverTags = saved;
+            originalTags = saved.join(', ');
+            field.value = now.join(', ');
+        }
+
         var _autosaveInFlight = null;  // Promise of an in-flight autosave fetch, or null
         function _doAutosave() {
             if (!cm) return;
@@ -1329,6 +1345,7 @@
                     // merged bits appear on next reload.
                     _lastSavedContent = data.merged ? data.merged_content : content;
                     _serverTimestamp = data.timestamp_modified || _serverTimestamp;
+                    _applySavedTags(data.tags);
                     if (IS_INFLIGHT) _baseHash = (data.content_hash !== undefined) ? data.content_hash
                         : fnv1a(data.merged_content !== undefined ? data.merged_content : content);
                     _autosaveFailCount = 0;

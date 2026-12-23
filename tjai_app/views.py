@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from collections import Counter
 from urllib.parse import quote
 
+from . import diary_tags
 from .dialog_context import CURRENT_DIALOG_CONTEXT, DIALOG_CONTEXTS, DIALOG_TAG, TEAM_BOARD_CONTEXT
 from .dialog_people import (apply_people_filters, dialog_attribution, dialog_options,
                             dialog_population, sync_state as dialog_sync_state,
@@ -1818,10 +1819,37 @@ def versions_page(request):
     return render(request, 'tjai_app/versions.html', {'items_json': json.dumps(items)})
 
 
+def _diary_html(text, fmt='md'):
+    """Diary text as HTML: markdown, [[wiki links]] and bare URLs."""
+    md_exts = (['nl2br', 'tables', 'fenced_code'] if fmt == 'txt'
+               else ['tables', 'fenced_code']) + ['pymdownx.arithmatex']
+    content_html = _render_markdown(text, extensions=md_exts)
+    def _wl(m):
+        ref = m.group(1)
+        if ref.startswith('http://') or ref.startswith('https://'):
+            return f'<a href="{ref}">{ref}</a>'
+        if ref.startswith('@'):
+            return f'<a href="/tjai/entry/?name={ref[1:]}">{ref}</a>'
+        return f'<a href="/tjai/entry/?entry_id={ref}">{ref}</a>'
+    content_html = re.sub(r'\[\[([^\]]+)\]\]', _wl, content_html)
+    return _linkify_rendered_html(content_html)
+
+
+# What opens a line in the source and is not part of its text: indentation, a list marker, a header's marks.
+_LINE_OPENING_RE = re.compile(r'^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?')
+
+
 @login_required
 def diary_page(request):
-    """Render the Diary overview page."""
-    return render(request, 'tjai_app/diary.html')
+    """The diary list page; with ?tag=, the entries carrying the tag and their lines containing it (docs/diary.md)."""
+    tag = (request.GET.get('tag') or '').strip().lstrip(':')
+    days = [{
+        'entry_id': entry_id,
+        'title': title,
+        'lines': [_diary_html(_LINE_OPENING_RE.sub('', line)) for line in lines],
+    } for entry_id, title, lines in diary_tags.tagged(tag)] if tag else []
+    return render(request, 'tjai_app/diary.html', {
+        'diary_tags': diary_tags.counts(), 'active_tag': tag, 'tagged_days': days})
 
 
 @login_required
@@ -1837,8 +1865,6 @@ def api_diary_entries(request):
     """
     from datetime import date as date_type, timedelta
 
-    from django.db.models.fields.json import KeyTextTransform
-
     from .models import Entry
     from .tjai_utils import get_app_tz
 
@@ -1847,25 +1873,12 @@ def api_diary_entries(request):
         first_line = body_lines[0] if body_lines else ''
         body_text = '\n'.join(body_lines[1:]).strip() if len(body_lines) > 1 else ''
         data = entry.data if isinstance(entry.data, dict) else {}
-        fmt = data.get('format') or 'md'
-        md_exts = (['nl2br', 'tables', 'fenced_code'] if fmt == 'txt'
-                   else ['tables', 'fenced_code']) + ['pymdownx.arithmatex']
-        content_html = _render_markdown(body_text, extensions=md_exts)
-        def _wl(m):
-            ref = m.group(1)
-            if ref.startswith('http://') or ref.startswith('https://'):
-                return f'<a href="{ref}">{ref}</a>'
-            if ref.startswith('@'):
-                return f'<a href="/tjai/entry/?name={ref[1:]}">{ref}</a>'
-            return f'<a href="/tjai/entry/?entry_id={ref}">{ref}</a>'
-        content_html = re.sub(r'\[\[([^\]]+)\]\]', _wl, content_html)
-        content_html = _linkify_rendered_html(content_html)
         entry_id = data.get('entry_id', '')
         return {
             'id': str(entry.id),
             'entry_id': entry_id,
             'first_line': first_line,
-            'content_html': content_html,
+            'content_html': _diary_html(body_text, data.get('format') or 'md'),
             'kind': entry.kind,
             'modified': entry.timestamp_modified,
         }
@@ -1889,13 +1902,9 @@ def api_diary_entries(request):
     start_id = f'diary-{window_start.isoformat()}'
     end_id = f'diary-{window_end.isoformat()}'
 
-    # Diary entries only (entry_id 'diary-YYYY-MM-DD', not daily synopsis).
-    # ISO dates sort lexicographically, so a text range on entry_id is the
-    # date window; KeyTextTransform gives text comparison (not jsonb order).
-    base = Entry.objects.filter(
-        context_id='diary', kind='journal', deleted_at__isnull=True,
-        data__entry_id__startswith='diary-',
-    ).annotate(eid=KeyTextTransform('entry_id', 'data'))
+    # Diary entries only, not the daily synopsis. A text range on entry_id is
+    # the date window.
+    base = diary_tags.diary_entries()
     window_qs = base.filter(
         eid__gte=start_id, eid__lte=end_id,
     ).order_by('-eid')
@@ -4515,6 +4524,11 @@ def api_entry_save(request, entry_id):
         tag_pattern = re.compile(r'(?:^|\s):([a-zA-Z][a-zA-Z0-9_-]*)')
         desired_tags = set(tag_pattern.findall(content))
     existing_tags = set(Tag.objects.filter(entry_id=entry.id).values_list('tag_name', flat=True))
+    in_diary = diary_tags.is_diary(entry)
+    if in_diary:
+        # The text's tags are added to the hand-set ones, never replaced by them (docs/diary.md).
+        desired_tags = diary_tags.resolve(
+            desired_tags if 'tags' in data else existing_tags, old_content, content)
     for tag_name in desired_tags - existing_tags:
         Tag.objects.create(tag_name=tag_name, entry_id=entry.id)
     for tag_name in existing_tags - desired_tags:
@@ -4600,6 +4614,8 @@ def api_entry_save(request, entry_id):
     else:
         url = f'/tjai/entry/?uuid={entry.id}'
     resp = {'ok': True, 'url': url, 'timestamp_modified': entry.timestamp_modified}
+    if in_diary:
+        resp['tags'] = sorted(desired_tags)
     if created_version:
         resp['version'] = created_version
     if merged:

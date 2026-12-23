@@ -60,7 +60,7 @@ cd /home/admin/github/tjai
 | `/tjai/oauth-approve/<request>/` | Approve or deny an MCP client's OAuth sign-in; staff only; see [MCP Server](mcp.md#oauth) |
 | `/tjai/dashboard/` | Dashboard — entry list, filtering by kind/context/tags/status; see [Dashboard](dashboard.md) |
 | `/tjai/entry/` | Entry detail with human-readable data display |
-| `/tjai/diary/` | Diary page |
+| `/tjai/diary/` | Diary page; `?tag=` lists the days carrying a tag; see [Diary](diary.md) |
 | `/tjai/inflight/`, `/tjai/inflight/<entry_id>/` | Inflight todos: frame content of Capcom's inflight view (`?embed=1`); bare visits redirect to `/tjai/capcom/?view=inflight`; see [Inflight Todos](inflight.md) |
 | `/tjai/poke/`, `/tjai/poke/<entry_id>/` | Shared attention and Keep records; item URLs open the selected poke in Capcom. Browser POST actions and MCP use one writer; see [Poke](poke.md) |
 | `/tjai/versions/` | Recent entry changes across all entries; see [Entry Versions](versions.md) |

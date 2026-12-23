@@ -55,6 +55,7 @@ with `deploy/update_from_dev.sh`.
 | [Search](docs/search.md) | Full-text entry search: tsvector index and trigger, slash normalization, websearch query syntax, ranking, date filtering |
 | [Markdown Rendering](docs/rendering.md) | Server-side render pipeline, linkify policy, Prism code blocks, `text` prose fences |
 | [Git Activity](docs/git-activity.md) | Commit grid and daily commit lists: repo registry, daily-file producers, weekly lines-added chart, Eastern-date rules |
+| [Diary](docs/diary.md) | Diary page, `:tag` words in diary text and how they are stored, the tag filter |
 | [Todo Bangs](docs/todo-bangs.md) | The `!!!` in-flow todo marker: extraction rule and index, dialog exclusions, the `!!!` page, and the `get_todo_bangs` MCP tool |
 | [Inflight Todos](docs/inflight.md) | Activities in progress as todos with status `inflight`: body shape (Live/Done/Refs), live view with per-item actions and auto-refresh, Capcom shelf, three-way editor merge, LLM rules |
 | [Server & Deployment](docs/server.md) | Production environment, deploy, endpoints, logging, health, backups |
