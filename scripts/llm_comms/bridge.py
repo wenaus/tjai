@@ -2,7 +2,6 @@
 
 import argparse
 import asyncio
-import fcntl
 import json
 import os
 from pathlib import Path
@@ -12,6 +11,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mcp_call
 from claude_client import send as send_claude
+from host_os import WINDOWS, check_alive, lock_exclusive, open_lock
 from presentation import instruction_marker, mark_instructions, message_text, session_instructions
 
 
@@ -63,7 +63,7 @@ def transcript_model(path, tail_bytes=262144):
 
 async def target_state(args):
     if getattr(args, "pid", None):
-        os.kill(args.pid, 0)
+        check_alive(args.pid)
     if args.client == "codex_queue":
         return "unknown"  # The embedded CLI exposes no live turn-status API.
     if args.client == "antigravity_queue":
@@ -93,7 +93,7 @@ async def target_state(args):
         except (OSError, ValueError):
             continue
         if record.get("sessionId") == args.native_id and record.get("messagingSocketPath") == args.socket:
-            os.kill(record["pid"], 0)
+            check_alive(record["pid"])
             args.name = record.get("name") or args.name
             args.model = transcript_model(args.transcript) or args.model
             return "active" if record.get("status") in {"busy", "active", "working"} else "idle"
@@ -127,7 +127,7 @@ async def deliver(args, registration, message):
         else:
             receipt = await asyncio.to_thread(send_claude, args.socket, args.native_id,
                           instructions, message["sender_id"], message["message_id"],
-                          os.environ.get("CLAUDE_CODE_MESSAGING_TOKEN"))
+                          os.environ.get("CLAUDE_CODE_MESSAGING_TOKEN"), args.pid)
     except Exception as exc:
         # No blind retry: the client may have accepted before a connection failed.
         await call("record_delivery", session_id=session_id, message_id=message["message_id"],
@@ -158,9 +158,8 @@ async def run(args):
     directory = Path.home() / ".tjai" / "comms"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock_path = directory / f"{identity}.lock"
-    fd = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with open_lock(lock_path) as lock:
+        lock_exclusive(lock)
         delivery = {"codex": "codex_app_server", "codex_queue": "codex_queue", "claude": "claude_socket",
                     "antigravity_queue": "pull"}[args.client]
         retry_delay = 1
@@ -180,8 +179,9 @@ async def run(args):
         emit(session=registration)
         stop = asyncio.Event()
         loop = asyncio.get_running_loop()
-        for sig in [signal.SIGINT, signal.SIGTERM]:
-            loop.add_signal_handler(sig, stop.set)
+        if not WINDOWS:  # There the receiver stops with its owner; the event loop takes no signals.
+            for sig in [signal.SIGINT, signal.SIGTERM]:
+                loop.add_signal_handler(sig, stop.set)
         try:
             retry_delay = 1
             while not stop.is_set():
@@ -200,7 +200,7 @@ async def run(args):
                 except (OSError, ValueError, RuntimeError) as exc:
                     if getattr(args, "pid", None):
                         try:
-                            os.kill(args.pid, 0)
+                            check_alive(args.pid)
                         except ProcessLookupError:
                             break
                     emit(state="reconnecting", error=str(exc), retry_seconds=retry_delay)

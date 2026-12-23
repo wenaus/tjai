@@ -347,6 +347,8 @@ executions are not moved to another runtime.
   notifications, receipts, canonical peer dialog and MCP tools.
 - `scripts/llm_comms/startup.py`, `bridge.py`, `presentation.py`: registration,
   receiver lifecycle and compact native message presentation.
+- `scripts/llm_comms/host_os.py`: process, lock and inbox primitives on POSIX
+  and Windows. Windows hosts run the Claude receiver only.
 - `scripts/llm_comms/claude_client.py`, `codex_client.py`, `codex_queue.py`,
   `launch_codex.py`: native delivery adapters and the owning Codex runtime.
 - `scripts/llm_comms/antigravity_hook.py`, `antigravity_queue.py`: Antigravity

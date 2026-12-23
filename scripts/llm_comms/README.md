@@ -71,6 +71,12 @@ python3 scripts/llm_comms/claude_client.py \
   --message-file /path/to/message.txt
 ```
 
+On Windows the inbox is a named pipe that takes the same frames. A pipe has no
+owner or mode to check, so the adapter confirms that the Claude process serves
+it; direct use there requires `--pid`, also for `bridge.py`. `host_os.py` holds
+the process check, file lock, detached launch and pipe write for both systems.
+The Windows receiver takes no signals and stops when its Claude process exits.
+
 The `written_to_transport` result does not mean the receiving model read the
 message. Claude's native inbound policy can hold or refuse it. The adapter does
 not change that policy or assert a permission class. An own-session child bridge
@@ -163,7 +169,8 @@ python scripts/llm_comms/bridge.py --client claude \
 
 Use `--client codex` for Codex. The bridge prints its stable TJAI registration
 ID, maintains heartbeat freshness and receives mail without model polling. It
-uses the existing `TJAI_MCP_TOKEN` environment variable or `~/.env`; optional
+uses the existing `TJAI_MCP_TOKEN` environment variable or `~/.env`, or the
+`Bearer` header value in `TJAI_MCP_AUTH`; optional
 `TJAI_MCP_URL` overrides the endpoint. `--once` receives one bounded batch.
 
 Normal use is simply `codex` or `claude`. The shared Codex shell function calls

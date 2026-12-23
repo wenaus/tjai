@@ -2,7 +2,8 @@
 """Call one tjai MCP tool over HTTPS (docs/mcp.md), for scripts and checks.
 
 Usage: mcp_call.py <tool> ['<json arguments>']
-Token: TJAI_MCP_TOKEN from ~/.env. Prints the tool's text result.
+Token: TJAI_MCP_TOKEN from the environment or ~/.env, or the "Bearer <token>" header
+value in TJAI_MCP_AUTH. Prints the tool's text result.
 """
 import json
 import os
@@ -15,6 +16,9 @@ URL = os.environ.get('TJAI_MCP_URL', 'https://etaverse.com/tjai/mcp/')
 def token():
     if os.environ.get('TJAI_MCP_TOKEN'):
         return os.environ['TJAI_MCP_TOKEN']
+    scheme, _, value = os.environ.get('TJAI_MCP_AUTH', '').partition(' ')
+    if scheme == 'Bearer' and value:
+        return value
     with open(os.path.expanduser('~/.env')) as f:
         for line in f:
             line = line.strip()

@@ -1,6 +1,5 @@
 """Shared, nonblocking SessionStart integration (standard library only)."""
 
-import fcntl
 import hashlib
 import json
 import os
@@ -10,6 +9,7 @@ import subprocess
 import sys
 import uuid
 
+from host_os import DETACHED, WINDOWS, check_alive, lock_exclusive, open_lock
 from presentation import mark_instructions, session_instructions
 from runtime_socket import private_socket_path
 
@@ -27,6 +27,9 @@ def machine():
 
 def native_owner(client):
     """Find our own native ancestor, without inspecting other process environments."""
+    if WINDOWS:  # No ps. Claude Code gives its hooks its own process id.
+        pid = os.environ.get("CLAUDE_PID", "") if client == "claude" else ""
+        return int(pid) if pid.isdigit() else None
     pid = os.getppid()
     for _ in range(8):
         try:
@@ -47,7 +50,7 @@ def claude_record(native_id):
         try:
             record = json.loads(path.read_text())
             if record.get("sessionId") == native_id:
-                os.kill(record["pid"], 0)
+                check_alive(record["pid"])
                 return record
         except (OSError, ValueError, KeyError, TypeError):
             continue
@@ -117,10 +120,9 @@ def start(client, data, host=None, *, context_loaded=False):
     directory = Path.home() / ".tjai/comms"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     identity = hashlib.sha256(f"{client}:{host}:{native_id}".encode()).hexdigest()
-    fd = os.open(directory / f"{identity}.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as lock:
+    with open_lock(directory / f"{identity}.lock") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            lock_exclusive(lock)
         except BlockingIOError:
             running = True
         else:
@@ -136,7 +138,7 @@ def start(client, data, host=None, *, context_loaded=False):
         for resource in resources:
             command.extend(["--resource", resource])
         with open(directory / f"{session_id}.log", "a") as log:
-            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=log, **DETACHED)
     capability = ("native inbox transport selected" if native_socket else
                   "hook delivery selected (peer messages arrive before the next model call)" if client == "antigravity" else
                   "native queue transport selected (delivery at the next input boundary)")
