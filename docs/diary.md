@@ -26,6 +26,9 @@ version restores. The editor's save also applies it to the tags field it
 receives, and returns the resulting tags. The editor then updates the field,
 keeping any change to it that is not saved yet.
 
+On other entries, autosave follows the text in the same way and keeps the tags
+set in the tags field. Save sets their tags to those in the field.
+
 `manage.py diary_tags_scan` stores the tags of entries last saved before the
 rule existed. It adds tags only and can be run again.
 
@@ -34,6 +37,8 @@ rule existed. It adds tags only and can be run again.
 The top of the diary page lists the tags on diary entries, each with its
 number of days. `fromai`, which marks an entry's writer, is left out. A tag
 links to `/tjai/diary/?tag=<tag>`: the entries carrying it from all dates,
-newest first, each followed by the lines of its text that contain the tag. An
-entry tagged only in the tags field is listed without lines. The selected tag
-links back to the whole diary.
+newest first, each followed by the lines of its text that contain the tag. A
+tagged line inside a list is shown under the items it is nested in, from the
+outermost down; other items beside it are left out. An entry tagged only in the
+tags field is listed without lines. The selected tag links back to the whole
+diary.

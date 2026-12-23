@@ -75,7 +75,7 @@
         .tagged-day > a { color: #90caf9; text-decoration: none; font-size: 14px; font-weight: bold; }
         .tagged-day > a:hover { text-decoration: underline; }
         .tagged-day .diary-body { padding: 3px 0 0 20px; }
-        .tagged-day .diary-body p { margin-bottom: 0; }
+        .tagged-day .diary-body p, .tagged-day .diary-body ul, .tagged-day .diary-body ol { margin-bottom: 0; }
     </style>
 </head>
 <body>
@@ -91,7 +91,7 @@
         {% for day in tagged_days %}
         <div class="tagged-day">
             <a href="/tjai/entry/?entry_id={{ day.entry_id|urlencode }}&amp;edit=1">{{ day.title }}</a>
-            {% for line in day.lines %}<div class="diary-body">{{ line|safe }}</div>
+            {% for passage in day.passages %}<div class="diary-body">{{ passage|safe }}</div>
             {% endfor %}
         </div>
         {% empty %}

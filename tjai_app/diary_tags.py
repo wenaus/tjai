@@ -10,6 +10,8 @@ from django.db.models.fields.json import KeyTextTransform
 
 # A colon at a line start or after white space, then a letter and at least one more character: `:D` is no tag.
 TAG_RE = re.compile(r'(?:^|\s):([a-zA-Z][a-zA-Z0-9_-]+)')
+ITEM_RE = re.compile(r'^\s*([-*+]|\d+[.)])\s+(.*)$')
+HEADER_RE = re.compile(r'^\s*#+\s+')
 # Marks a writer puts on an entry, not a subject of the diary.
 WRITER_TAGS = ('fromai',)
 
@@ -57,10 +59,47 @@ def counts():
                 .values('tag_name').annotate(days=Count('entry_id', distinct=True)).order_by('tag_name'))
 
 
+def passages(text, tag):
+    """The lines of a text that contain a tag, as markdown, one passage per top line.
+
+    A line in a list comes with the items it is nested under, from the outermost down; items beside it are left out.
+    The top line loses its list or header mark, and the items below it form a list.
+    """
+    shown = {}      # line number -> (depth, marker, text)
+    above = []      # the list items open at this line: (indent, line number, depth, marker, text)
+    for number, line in enumerate(text.expandtabs(4).split('\n')):
+        if not line.strip():
+            continue
+        indent = len(line) - len(line.lstrip())
+        item = ITEM_RE.match(line)
+        while above and above[-1][0] >= indent:
+            above.pop()
+        depth = len(above)
+        marker, words = item.groups() if item else ('', HEADER_RE.sub('', line).strip())
+        if tag in text_tags(line):
+            shown.update({n: (d, m, w) for _, n, d, m, w in above})
+            shown[number] = (depth, marker, words.strip())
+        if item:
+            above.append((indent, number, depth, marker, words.strip()))
+    found = []
+    for number in sorted(shown):
+        depth, marker, words = shown[number]
+        if not depth:
+            found.append([words])
+        elif marker:
+            if len(found[-1]) == 1:
+                found[-1].append('')
+            found[-1].append('  ' * (depth - 1) + f'{marker} {words}')
+        else:       # a further line of the item above it
+            found[-1][-1] += '  '
+            found[-1].append('  ' * (depth - 1) + words)
+    return ['\n'.join(lines) for lines in found]
+
+
 def tagged(tag):
-    """The entries carrying a tag, newest first, each with the lines of its body that contain it."""
+    """The entries carrying a tag, newest first, each with the passages of its body that contain it."""
     from .models import Tag
     entries = diary_entries().filter(pk__in=Tag.objects.filter(tag_name=tag).values('entry_id')).order_by('-eid')
     for entry in entries:
-        title, *body = (entry.content or '').split('\n')
-        yield entry.eid, title, [line for line in body if tag in text_tags(line)]
+        title, _, body = (entry.content or '').partition('\n')
+        yield entry.eid, title, passages(body, tag)

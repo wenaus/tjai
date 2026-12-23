@@ -1835,19 +1835,15 @@ def _diary_html(text, fmt='md'):
     return _linkify_rendered_html(content_html)
 
 
-# What opens a line in the source and is not part of its text: indentation, a list marker, a header's marks.
-_LINE_OPENING_RE = re.compile(r'^\s*(?:[-*+]\s+|\d+[.)]\s+|#+\s+)?')
-
-
 @login_required
 def diary_page(request):
-    """The diary list page; with ?tag=, the entries carrying the tag and their lines containing it (docs/diary.md)."""
+    """The diary list page; with ?tag=, the entries carrying the tag and their passages with it (docs/diary.md)."""
     tag = (request.GET.get('tag') or '').strip().lstrip(':')
     days = [{
         'entry_id': entry_id,
         'title': title,
-        'lines': [_diary_html(_LINE_OPENING_RE.sub('', line)) for line in lines],
-    } for entry_id, title, lines in diary_tags.tagged(tag)] if tag else []
+        'passages': [_diary_html(passage) for passage in passages],
+    } for entry_id, title, passages in diary_tags.tagged(tag)] if tag else []
     return render(request, 'tjai_app/diary.html', {
         'diary_tags': diary_tags.counts(), 'active_tag': tag, 'tagged_days': days})
 
@@ -4503,7 +4499,9 @@ def api_entry_save(request, entry_id):
             entry.context_id = ctx
         else:
             entry.context_id = None
-    # Sync tags: explicit field takes precedence, then extract from content.
+    # Sync tags: explicit field takes precedence. A save without the field
+    # (autosave) only follows the text: tags that enter it are added, tags
+    # that leave it are removed, and tags set in the field are kept.
     # The Capcom pads (notepad, pouch) are deliberately content-only: colons
     # jotted there are text, not an implicit request to mutate entry metadata.
     entry_data = entry.data if isinstance(entry.data, dict) else {}
@@ -4513,17 +4511,16 @@ def api_entry_save(request, entry_id):
         and data.get('autosave') is True
         and 'tags' not in data
     )
+    existing_tags = set(Tag.objects.filter(entry_id=entry.id).values_list('tag_name', flat=True))
     if content_only_notepad:
-        desired_tags = set(Tag.objects.filter(
-            entry_id=entry.id
-        ).values_list('tag_name', flat=True))
+        desired_tags = set(existing_tags)
     elif 'tags' in data:
         raw_tags = data['tags'] or ''
         desired_tags = set(t.lstrip(':') for t in re.split(r'[,\s]+', raw_tags) if t.strip())
     else:
         tag_pattern = re.compile(r'(?:^|\s):([a-zA-Z][a-zA-Z0-9_-]*)')
-        desired_tags = set(tag_pattern.findall(content))
-    existing_tags = set(Tag.objects.filter(entry_id=entry.id).values_list('tag_name', flat=True))
+        desired_tags = ((existing_tags - set(tag_pattern.findall(old_content or '')))
+                        | set(tag_pattern.findall(content)))
     in_diary = diary_tags.is_diary(entry)
     if in_diary:
         # The text's tags are added to the hand-set ones, never replaced by them (docs/diary.md).
