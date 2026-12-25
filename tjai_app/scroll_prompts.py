@@ -88,23 +88,45 @@ def cancel(pk, user_id):
     return receipt(row)
 
 
+def _destination(session):
+    return {'name': session.name, 'host': session.host}
+
+
+def _available(session):
+    return (session and supported(session.client, session.delivery)
+            and comms._fresh(session) and not comms.unanswered_since(session))
+
+
 @transaction.atomic
-def submit(user_id, target, request_id, text):
+def submit(user_id, target, request_id, text, destination=None):
     # The same key survives an ambiguous HTTP failure. A different payload can
     # never turn a retry into a second dispatch.
     turn = str(uuid.uuid5(uuid.NAMESPACE_URL, f'tjai:scroll:{user_id}:{request_id}'))
     with connection.cursor() as cursor:
         cursor.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', ['tjai-message:' + turn])
-    prior = LLMDelivery.objects.select_related('message').filter(message_id=turn).first()
+    prior = LLMDelivery.objects.select_related('message', 'recipient').filter(message_id=turn).first()
     if prior:
-        if (prior.message.sender_id != comms.SCROLL_SENDER or prior.recipient_id != target
-                or prior.message.sender_snapshot.get('digest') != digest(text)):
+        # A retry after a restart only recovers the original receipt. Never move a queued turn.
+        original = prior.message.sender_snapshot.get('destination') or _destination(prior.recipient)
+        if (prior.message.sender_id != comms.SCROLL_SENDER
+                or prior.message.sender_snapshot.get('digest') != digest(text)
+                or (prior.recipient_id != target and destination != original)):
             raise ValueError('This request was already used for a different prompt.')
-        return receipt(prior)
+        return dict(receipt(prior), destination=original)
 
     session = LLMSession.objects.select_for_update().filter(pk=target).first()
-    if (not session or not supported(session.client, session.delivery)
-            or not comms._fresh(session) or comms.unanswered_since(session)):
+    if destination is not None:
+        if not session or destination != _destination(session):
+            raise ValueError('Session changed. Choose a live session.')
+        # The session can restart between the directory poll and Send.
+        if not _available(session):
+            matches = [s for s in targets() if s['state'] != 'unresponsive'
+                       and s['name'] == session.name and s['host'] == session.host]
+            if len(matches) != 1:
+                raise ValueError('Session unavailable. Choose a live session.')
+            session = LLMSession.objects.select_for_update().filter(
+                pk=matches[0]['id'], name=session.name, host=session.host).first()
+    if not _available(session):
         raise ValueError('Session unavailable. Choose a live session.')
     now = timezone.now()
     sender, _ = LLMSession.objects.get_or_create(pk=comms.SCROLL_SENDER, defaults={
@@ -124,7 +146,7 @@ def submit(user_id, target, request_id, text):
     message = LLMMessage.objects.create(
         id=turn, sender=sender, created_at=now,
         sender_snapshot={'name': sender.name, 'host': sender.host, 'operator': str(user_id),
-                         'digest': digest(text)},
+                         'digest': digest(text), 'destination': _destination(session)},
         content=(f'Operator prompt via Scroll. A direct answer to the user is requested. '
                  f'Read TJAI get_entry(entry_id="{turn}"). '
                  f'Only if its top-level scroll_prompt_for equals your TJAI session ID {session.pk}, '
@@ -133,7 +155,7 @@ def submit(user_id, target, request_id, text):
                  'acknowledge_message. No peer reply.'))
     delivery = LLMDelivery.objects.create(message=message, recipient=session, updated_at=now)
     comms._notify(session.pk)
-    return receipt(delivery)
+    return dict(receipt(delivery), destination=_destination(session))
 
 
 @login_required
@@ -158,6 +180,6 @@ def send(request):
     except (ValueError, TypeError, KeyError, AttributeError):
         return JsonResponse({'error': 'Invalid prompt or destination.'}, status=400)
     try:
-        return JsonResponse(submit(request.user.pk, target, request_id, text))
+        return JsonResponse(submit(request.user.pk, target, request_id, text, body.get('destination')))
     except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=409)

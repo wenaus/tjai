@@ -108,6 +108,24 @@ class PromptTest(TestCase):
         self.assertEqual(self.post().json()['state'], 'pending')
         self.assertTrue(comms.record_delivery(self.session, turn, 'uncertain', claim=True)['claimed'])
 
+    def test_restart_between_poll_and_send(self):
+        destination = dict(name='alpha', host='desktop')
+        comms.heartbeat_session(self.session, 'offline')
+        comms.register_session(str(uuid4()), 'alpha', 'laptop', 'codex', delivery='codex_app_server')
+        self.assertEqual(self.post(destination=destination).status_code, 409)
+        new = comms.register_session(str(uuid4()), 'alpha', 'desktop', 'codex', delivery='codex_app_server')
+        other = comms.register_session(str(uuid4()), 'alpha', 'desktop', 'claude', delivery='claude_socket')
+        self.assertEqual(self.post(destination=destination).status_code, 409)
+        comms.heartbeat_session(other['id'], 'offline')
+        result = self.post(destination=destination).json()
+        self.assertEqual(result['target'], new['id'])
+        self.assertEqual(result['destination'], destination)
+        self.assertEqual(Entry.objects.get(pk=result['id']).data['session_id'], new['native_id'])
+        comms.heartbeat_session(new['id'], 'offline')
+        comms.heartbeat_session(other['id'], 'idle')
+        self.assertEqual(self.post(destination=destination, target=other['id']).json(), result)
+        self.assertEqual(LLMDelivery.objects.filter(message_id=result['id']).count(), 1)
+
     def test_cancel_and_long_prompt(self):
         turn = self.post(text='example ' * 15000).json()['id']
         result = self.client.post(self.url, {'cancel':turn}, content_type='application/json')

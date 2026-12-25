@@ -309,6 +309,11 @@ cached and uncached token usage.
 Health is private to the operator. It shows recorder check-ins, queued prompts,
 last dialog and write times, outstanding reviews and reported model usage
 over the previous day. The cost range uses Flash peak and off-peak rates.
+
+When a session restarts, Scroll updates an unsent draft and the remembered
+destination to the unique live session of the same name on the same host.
+It checks again at Send in case the session restarted after the last poll.
+If there is no unique replacement, choose a live session in the picker.
 A recorded prompt stays with its native session until claimed or cancelled.
 Individual network attempts can time out. Retry the same draft to recover
 its receipt. Cancellation is available until dispatch.
